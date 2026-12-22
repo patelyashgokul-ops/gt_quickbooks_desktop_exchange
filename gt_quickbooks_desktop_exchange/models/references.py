@@ -121,7 +121,7 @@ class Mapping(models.Model):
             require(self.state == 'draft', 'Approval requires a draft.')
             connection = self.connection_id
             require(connection.enabled and connection._fresh(connection.last_verified_at)
-                    and connection.run_id.state not in ('running','queued'), 'Verify the company and finish discovery.')
+                    and (not connection.run_id or connection.run_id.state == 'completed'), 'Verify the company and finish discovery.')
             result = self._validation_result()
             require(result['status'] == 'valid', result['message'])
             require(not self.search_count([('connection_id','=',connection.id),
@@ -143,25 +143,25 @@ class Mapping(models.Model):
             return dict(status='invalid', code=code if sep else 'REFERENCE', message=str(exc))
         return dict(status='valid', code='OK', message='Compatible')
 
-    def _compatible(self):
+    def _compatible(self, *, reviewing=None, accounts=None):
         self.ensure_one()
         c, r = self.connection_id, self.remote_record_id
         info = r.details or {}
         kind = info.get('kind')
         local = self[TYPES[self.mapping_type][0]]
         require(c._fresh(r.last_verified_at) and r.remote_active and kind
-                and (not r.seen_run_id or r.seen_run_id.state == 'completed'), 'STALE - Refresh this reference.')
+                and (not r.seen_run_id or r.seen_run_id == reviewing or r.seen_run_id.state == 'completed'), 'STALE - Refresh this reference.')
         require(c.remote_home_currency == 'USD' and c.company_id.currency_id.name == 'USD'
                 and info.get('CurrencyRef', 'USD') in ('USD','US Dollar','United States Dollar'),
                 'CURRENCY - Only USD is supported.')
-        require(local.exists() and ('active' not in local or local.active), 'LOCAL - Inactive local record.')
+        require((local if reviewing else local.exists()) and ('active' not in local or local.active), 'LOCAL - Inactive local record.')
         if self.partner_id:
             require(kind == 'CustomerRet' and not info.get('ParentRef') and not info.get('JobStatus')
                     and local == local.commercial_partner_id, 'CUSTOMER - Use a top-level commercial customer.')
         elif self.product_id:
             require(kind in ('ItemServiceRet','ItemNonInventoryRet') and info.get('income')
                     and not (r.metadata or {}).get('inventory'), 'ITEM - Require a service or non-inventory sale.')
-            account = self.env['gt.qbd.remote.record'].search([
+            account = accounts.get(info['income']) if accounts is not None else self.env['gt.qbd.remote.record'].search([
                 ('connection_id','=',c.id),('record_type','=','account'),
                 ('remote_list_id','=',info['income']),('remote_active','=',True)])
             require(account and c._fresh(account.last_verified_at) and (account.details or {}).get('AccountType') == 'Income',
@@ -210,14 +210,37 @@ class Connection(models.Model):
     mapping_revision = fields.Integer(default=0)
 
 
-    def _review_mappings(self):
+    def _review_mappings(self, references):
+        # Only examine the references touched by this response. The Account
+        # query precedes Item, so income accounts are already available.
+        if not references:
+            return
         mappings = self.env['gt.qbd.mapping'].search([
-                ('connection_id','=',self.id), ('state','=','approved')])
+            ('connection_id', '=', self.id), ('state', '=', 'approved'),
+            ('remote_record_id', 'in', references.ids)])
+        if not mappings:
+            return
+        incomes = {(r.details or {}).get('income') for r in mappings.remote_record_id}
+        incomes.discard(None)
+        incomes.discard('')
+        accounts = {}
+        if incomes:
+            accounts = {r.remote_list_id: r for r in self.env['gt.qbd.remote.record'].search([
+                ('connection_id', '=', self.id), ('record_type', '=', 'account'),
+                ('remote_active', '=', True), ('remote_list_id', 'in', list(incomes))])}
+        failures = {}
+        events = []
         for mapping in mappings:
             try:
                 mapping._validate_config()
-                mapping._compatible()
+                mapping._compatible(reviewing=self.run_id, accounts=accounts)
             except ValidationError as exc:
-                mapping._update(dict(state='invalid', invalid_reason=str(exc)))
-                self._event('Mapping invalidated', str(mapping.id))
-                self._update(dict(mapping_revision=self.mapping_revision+1))
+                failures.setdefault(str(exc), []).append(mapping.id)
+                events.append(dict(company_id=self.company_id.id, connection_id=self.id,
+                    run_id=self.run_id.id, actor_id=self.env.uid, name='Mapping invalidated',
+                    correlation=str(mapping.id)))
+        if events:
+            for reason, ids in failures.items():
+                mappings.browse(ids)._update(dict(state='invalid', invalid_reason=reason))
+            self.env['gt.qbd.event']._insert(events)
+            self._update(dict(mapping_revision=self.mapping_revision + 1))

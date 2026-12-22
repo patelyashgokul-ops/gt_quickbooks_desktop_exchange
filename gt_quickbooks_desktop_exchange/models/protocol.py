@@ -140,18 +140,21 @@ class Session(models.Model):
     remaining = fields.Integer()
     pages = fields.Integer()
     verified_at = fields.Datetime()
+    file_path_hash = fields.Char()
     _run = models.Constraint('UNIQUE(run_id)')
 
     def _fail(self, reason):
         c = self.connection_id
-        identity = self.run_id.current_query in xml.VERIFY
+        mismatch = reason == 'Company identity mismatch' or self.run_id.current_query == 'Company'
+        identity = mismatch or self.run_id.current_query in xml.VERIFY or reason in {
+            'Unsupported US Enterprise release or SDK', 'Verify USD and disable multicurrency'}
         c._event(reason, self.request_key)
         c._interrupt(reason)
         vals = dict(closing_date_verified_at=False, pending_review=False)
         if identity:
             vals.update(enabled=False, state='suspended', evidence_at=False)
         c._update(vals)
-        category = 'company_file_mismatch' if identity and self.run_id.current_query == 'Company' else 'connection_error'
+        category = 'company_file_mismatch' if mismatch else 'connection_error'
         self.env['gt.qbd.exception']._raise_issue(c, category)
 
     def _send(self, args):
@@ -163,6 +166,11 @@ class Session(models.Model):
         path = args['strCompanyFileName']
         check(not path or not c.expected_company_file or path.casefold() == c.expected_company_file.casefold(),
               'Company identity mismatch')
+        if path:
+            fingerprint = digest(path.casefold())
+            check(not self.file_path_hash or self.file_path_hash == fingerprint, 'Company identity mismatch')
+            if not self.file_path_hash:
+                self._update(dict(file_path_hash=fingerprint))
         if args['strHCPResponse']:
             hcp = xml.messages(args['strHCPResponse'])
             check(not self.pages and sorted(e.tag for e in hcp) == sorted(k+'QueryRs' for k in xml.VERIFY))
@@ -217,7 +225,6 @@ class Session(models.Model):
             vals = dict(last_completed=now(), last_error=False, pending_review=run.scope == 'verification')
             if run.scope == 'masters':
                 vals['last_refresh'] = now()
-                c._review_mappings()
             c._update(vals)
         else:
             run._update(dict(current_query=order[index]))
@@ -286,7 +293,7 @@ class Session(models.Model):
         domain = [('connection_id','=',c.id),('record_type','in',categories)]
         model = self.env['gt.qbd.remote.record']
         existing = {r.remote_list_id:r for r in model.search(domain+[('remote_list_id','in',ids)])}
-        create, unchanged, changed = [], model, 0
+        create, unchanged, changed = [], [], 0
         stamp = dict(last_verified_at=now(), seen_run_id=run.id)
         for row in rows:
             old = existing.get(row['remote_list_id'])
@@ -298,15 +305,18 @@ class Session(models.Model):
                     old._update(dict(row, **stamp))
                     changed += 1
                 else:
-                    unchanged |= old
+                    unchanged.append(old.id)
         if create:
             model._insert(create)
         if unchanged:
-            unchanged._update(stamp)
+            model.browse(unchanged)._update(stamp)
+        c._review_mappings(model.browse([r.id for r in existing.values()]))
         if not left:
-            missing = model.search(domain+[('remote_active','=',True),('seen_run_id','!=',run.id)])
-            if missing:
+            absent = domain + [('remote_active', '=', True), ('seen_run_id', '!=', run.id)]
+            while missing := model.search(absent, limit=500, order='id'):
                 missing._update(dict(remote_active=False))
+                c._review_mappings(missing)
+                missing.flush_recordset(['remote_active'])
         run._update(dict(created_count=run.created_count+len(create), updated_count=run.updated_count+changed,
                          unchanged_count=run.unchanged_count+len(unchanged)))
         self._update(dict(iterator=iterator if left else False, remaining=left))

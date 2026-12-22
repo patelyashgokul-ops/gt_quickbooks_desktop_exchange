@@ -47,3 +47,77 @@ for kind in codec.VERIFY + list(codec.MASTERS):
         for child in node.findall('IncludeRetElement'):
             assert child.text in rs, (kind,child.text)
 print('9 SDK query names, attributes, element ordering and return projections passed')
+
+
+
+
+def supported(definition, version):
+    return ((definition.get('supports') or {}).get('US', True)
+            and float(definition.get('minVerUS') or 0) <= float(version))
+
+
+def flatten(definition, version):
+    for child in definition.get('elements') or []:
+        if not child or not supported(child, version):
+            continue
+        if child['xmlName'] in ('OR', 'nothing'):
+            yield from flatten(child, version)
+        else:
+            yield child
+
+
+def request_schema(kind, version):
+    """Compile the subset used for full scans from Intuit OSR definitions."""
+    rq, rs = [json.loads((base/f'p2{kind}{suffix}.json').read_bytes()) for suffix in ('Rq', 'Rs')]
+    xs = '{http://www.w3.org/2001/XMLSchema}'
+    root = X.Element(xs+'schema', nsmap={'xs': xs[1:-1]})
+
+    def aggregate(parent, name):
+        return X.SubElement(X.SubElement(parent, xs+'element', name=name), xs+'complexType')
+
+    content = aggregate(root, 'QBXML')
+    message = aggregate(X.SubElement(content, xs+'sequence'), 'QBXMLMsgsRq')
+    query = aggregate(X.SubElement(message, xs+'sequence'), rq['xmlName'])
+    X.SubElement(message, xs+'attribute', name='onError', use='required', fixed='stopOnError')
+    seq = X.SubElement(query, xs+'sequence')
+    for attr in rq.get('attributes') or []:
+        if supported(attr, version):
+            X.SubElement(query, xs+'attribute', name=attr['xmlName'], type='xs:string')
+    X.SubElement(query, xs+'attribute', name='requestID', type='xs:string', use='required')
+    projections = {child['xmlName'] for ret in flatten(rs, version) if ret['xmlName'].endswith('Ret')
+                   for child in flatten(ret, version)}
+    for field in flatten(rq, version):
+        name = field['xmlName']
+        if name not in ('MaxReturned', 'ActiveStatus', 'IncludeRetElement', 'OwnerID'):
+            continue
+        member = X.SubElement(seq, xs+'element', name=name,
+            minOccurs='1' if field.get('required') else '0',
+            maxOccurs='unbounded' if str(field.get('count')).endswith('n') else '1')
+        if name == 'IncludeRetElement' and projections:
+            restriction = X.SubElement(X.SubElement(member, xs+'simpleType'), xs+'restriction', base='xs:string')
+            for option in sorted(projections):
+                X.SubElement(restriction, xs+'enumeration', value=option)
+        else:
+            member.set('type', 'xs:positiveInteger' if name == 'MaxReturned' else 'xs:string')
+    return X.XMLSchema(root)
+
+
+checked = 0
+for version in ('8.0', '13.0'):
+    for kind in codec.VERIFY + list(codec.MASTERS):
+        validator = request_schema(kind, version)
+        for iterator in ([None, str(uuid4())] if kind in codec.PAGED else [None]):
+            payload = codec.query(kind, str(uuid4()), version, str(uuid4()), 250, iterator)
+            tree = codec.parse(payload, True)
+            validator.assertValid(tree)
+            assert tree.getprevious().text == f'version="{version}"'
+            request = tree[0][0]
+            if kind in codec.PAGED:
+                assert request.get('iterator') == ('Continue' if iterator else 'Start')
+                assert bool(iterator) == ('iteratorID' in request.attrib)
+            if kind in codec.MASTERS:
+                assert request.findtext('ActiveStatus') == (None if iterator else 'All')
+            X.SubElement(request, 'InvoiceAddRq')
+            assert not validator.validate(tree)
+            checked += 1
+print(checked, 'US request variants and negative controls passed OSR-derived subset schemas')

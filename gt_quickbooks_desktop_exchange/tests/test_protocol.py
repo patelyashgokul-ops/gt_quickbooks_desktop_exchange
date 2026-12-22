@@ -495,3 +495,58 @@ class TestProtocol(ExchangeCase):
         self.env['ir.config_parameter'].set_str('gt_qbd.origin','https://host.example@attacker.example')
         with self.assertRaises(ValidationError):
             self.c._configuration()
+
+
+    def test_file_changed_mid_scan(self):
+        self.enroll()
+        self.c.action_refresh()
+        self.begin()
+        for body in (HOST, company(self.c), PREFS):
+            data = self.call('sendRequestXML', **dict(CAPS, strCompanyFileName=r'C:\test\A.qbw'))
+            self.assertGreater(self.receive(response(data, body)), 0)
+        self.assertEqual(self.call('sendRequestXML', **dict(CAPS, strCompanyFileName=r'C:\test\B.qbw')), '')
+        self.assertFalse(self.c.enabled)
+        self.assertEqual(self.c.state, 'suspended')
+        self.assertEqual(self.c.run_id.error, 'Company identity mismatch')
+        self.assertFalse(self.c.run_id.created_count)
+
+    def test_distributor_refresh(self):
+        import time
+        start = time.monotonic()
+        self.enroll()
+        self.c.write({'page_size': 250})
+        model = self.env['gt.qbd.remote.record']
+        domain = [('connection_id', '=', self.c.id), ('record_type', '=', 'customer')]
+        counts = []
+        for phase in ('initial', 'interrupted', 'restart'):
+            self.c.action_refresh()
+            self.verify()
+            self.step('', code='1')
+            iterator = xml.guid(uid())
+            for offset in range(0, 10000, 250):
+                body = ''.join(row('Customer', str(i), '<FullName>Client %s %d</FullName>' %
+                    ('new' if phase != 'initial' and i % 10 == 0 else 'old', i))
+                    for i in range(offset, offset+250))
+                previous = self.cr.sql_log_count
+                self.step(body, iteratorID=iterator, iteratorRemainingCount=str(9750-offset))
+                counts.append(self.cr.sql_log_count - previous)
+                if phase == 'interrupted' and offset == 750:
+                    break
+            if phase == 'interrupted':
+                self.call('closeConnection')
+                self.assertEqual(self.c.run_id.state, 'failed')
+                self.assertEqual(model.search_count(domain + [('remote_active','=',True)]), 10000)
+                continue
+            for _ in range(4):
+                self.step('', code='1')
+            self.assertEqual(self.c.run_id.state, 'completed')
+            self.assertEqual(model.search_count(domain), 10000)
+            if phase == 'initial':
+                self.assertEqual(self.c.run_id.created_count, 10000)
+            else:
+                self.assertEqual(self.c.run_id.created_count, 0)
+                self.assertEqual(self.c.run_id.updated_count, 900)
+                self.assertEqual(self.c.run_id.unchanged_count, 9100)
+        logging.getLogger(__name__).info('Distributor test: %d pages, peak SQL %d per page, %.2fs',
+                                         len(counts), max(counts), time.monotonic()-start)
+        self.assertLess(max(counts), 125)
