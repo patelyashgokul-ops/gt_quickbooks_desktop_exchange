@@ -89,6 +89,81 @@ class TestConcurrency(TransactionCase):
     def test_20_claim(self):
         self.race(True)
 
+    def test_invoice_send_race(self):
+        from unittest.mock import patch
+        from ..models import invoices
+        from .test_protocol import CAPS, HOST, PREFS, company, response, row
+
+        self.startPatcher(patch.object(invoices, 'DEVICE_VERIFIED', True))
+
+        def send(env):
+            return env['gt.qbd.connection']._callback('sendRequestXML',dict(ticket=ticket,**CAPS),'race')
+
+        def step(body, **attrs):
+            query=send(env)
+            data=response(query,body,code='0' if body else '1',**attrs)
+            self.assertGreater(c._callback('receiveResponseXML',dict(ticket=ticket,response=data,
+                hresult='',message=''),'race'),0)
+
+        with self.registry.cursor() as cr:
+            env=api.Environment(cr,SUPERUSER_ID,{})
+            co=env['res.company'].create(dict(name='Invoice race '+uid(),country_id=env.ref('base.us').id))
+            env['account.chart.template'].try_loading('generic_coa',co)
+            env=env(context={'allowed_company_ids':[co.id]})
+            customer=env['res.partner'].create(dict(name='Distributor'))
+            product=env['product.product'].create(dict(name='Sales service',type='service'))
+            move=env['account.move'].create(dict(move_type='out_invoice',partner_id=customer.id,
+                invoice_date=fields.Date.today(),invoice_payment_term_id=False,invoice_line_ids=[
+                    Command.create(dict(name='Unit',product_id=product.id,price_unit=1000,
+                                        tax_ids=[Command.clear()]))]))
+            move.action_post()
+            c=env['gt.qbd.connection'].create(dict(name='Invoice dispatch',expected_name='Synthetic',
+                responsible_user_id=env.uid,exchange_start_date=move.date))
+            auth=dict(strUserName=c.qbwc_username,strPassword=c.action_rotate()['params']['message'])
+            for start in (c.action_verify,c.action_refresh):
+                start()
+                ticket=c._callback('authenticate',auth,'race')[0]
+                for body in (HOST,company(c),PREFS):
+                    step(body)
+                if c.pending_review:
+                    c.action_confirm()
+            step(row('Account','Sales','<AccountType>Income</AccountType>')+
+                 row('Account','AR','<AccountType>AccountsReceivable</AccountType>'))
+            code='<SalesTaxCodeRef><ListID>NON</ListID></SalesTaxCodeRef>'
+            step(row('Customer','Buyer',code),iteratorRemainingCount='0')
+            step(row('ItemService','Work',code+
+                '<SalesOrPurchase><AccountRef><ListID>Sales</ListID></AccountRef></SalesOrPurchase>'),
+                iteratorRemainingCount='0')
+            step(row('SalesTaxCode','NON','<IsTaxable>false</IsTaxable>'))
+            step('')
+            step('')
+            ar=move.line_ids.filtered(lambda l:l.display_type=='payment_term').account_id
+            for kind,field,local,key in [('customer','partner_id',customer,'Buyer'),
+                    ('item','product_id',product,'Work'),('receivable_account','account_id',ar,'AR'),
+                    ('revenue_account','account_id',move.invoice_line_ids.account_id,'Sales')]:
+                ref=env['gt.qbd.remote.record'].search([('connection_id','=',c.id),('remote_list_id','=',key)])
+                env['gt.qbd.mapping'].create(dict(connection_id=c.id,mapping_type=kind,
+                    remote_record_id=ref.id,**{field:local.id})).action_approve()
+            c.action_approve_invoices()
+            wizard=env['gt.qbd.preflight'].browse(move.action_qbd_preflight()['res_id'])
+            self.assertEqual(wizard.eligible,1,wizard.report)
+            wizard.action_queue()
+            ticket=c._callback('authenticate',auth,'race')[0]
+            for body in (HOST,company(c),PREFS,'',''):
+                step(body)
+            job_id=move.qbd_jobs.id
+            self.assertEqual(c.run_id.current_query,'Add')
+        self.race(send)
+        with self.registry.cursor() as cr:
+            env=api.Environment(cr,SUPERUSER_ID,{'allowed_company_ids':[co.id]})
+            job=env['gt.qbd.job'].browse(job_id)
+            self.assertEqual(job.state,'in_flight')
+            self.assertEqual(len(job.attempt_ids),1)
+            self.assertIn('InvoiceAddRq',job.exact_request)
+            self.assertEqual(job.attempt_ids.request_hash,digest(job.exact_request))
+            job.connection_id._callback('closeConnection',dict(ticket=ticket),'race')
+            self.assertEqual(job.state,'uncertain')
+
 
     def test_protocol_race(self):
         from .test_protocol import CAPS, HOST, PREFS, company, response, row
