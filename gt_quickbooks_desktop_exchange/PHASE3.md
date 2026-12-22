@@ -1,0 +1,73 @@
+# Phase 3 engineering report
+
+**PHASE 3 INCOMPLETE — BLOCKERS REMAIN**
+
+**REAL QUICKBOOKS FINANCIAL INTEROPERABILITY NOT VERIFIED — MANDATORY PUBLICATION GATE REMAINS OPEN**
+
+## Scope and environment
+
+Windows, project Python 3.14.6, PostgreSQL and Odoo 20.0 Community revision 296f75f32e96875088f17b95bc6ae31032cef3b1. The addon directory has no Git worktree. Inspected the previous reports, application code, tests, Odoo accounting models, currency and unit fields, HTTP retry boundary and standard invoice form. Only the existing addon and disposable project .test artifacts were changed. No release package, marketplace HTML or payment functionality.
+
+The development target remains US Enterprise 24.0, USD, QBWC 2.x and qbXML 13.0. No authorized Desktop installation, Web Connector, SDK validator or disposable company was available. The application-level release lock in models/invoices.py defaults to false and has no RPC, context, UI or settings override. Only the test process substitutes the qualification flag. Local validation remains available. Both queue creation and final Add generation require qualification. Manager approval records cutover and permission attestation separately. The QWC identity and permissions are unchanged.
+
+## Implementation and constraints
+
+- [Operator guide and demonstration](INVOICES.md). Positive sales of services or non-inventory items, direct units, one maturity, matching invoice and accounting dates, exact cent rates, effective discounts, exclusive single-rate US tax and exempt items. Posted revenue, AR, tax base and tax journal amounts govern validation. The only supported currency has USD 0.01 rounding. Decimal extensions must be exact. The same taxable base must reproduce both per-line and aggregate tax. No balancing entries or residual-based invoice totals.
+- Approved commercial customer, variant, income, receivable, terms, tax code and item mappings are checked against current discovery. The versioned job snapshot stores the financial lines, remote IDs, edit sequences, source totals, dates and policy. SHA-256 covers canonical JSON. The source hash excludes payment status, residual and write timestamps. The snapshot checksum covers mapping and policy changes. One creation key per connection and invoice survives any fingerprint change.
+- [Protocol details](PROTOCOL.md). The verified session requests reference and customer/date searches before Add. A manager can investigate and link a positively verified candidate with independent evidence. No automatic adoption or forced export. File identity, closing evidence, start date, manager cutoff, Odoo locks, mappings and the frozen snapshot are checked again under locks. A stable recovery ID, session, exact outbound text and attempt checksum are saved in the request transaction. Add cannot be retried automatically.
+- Acknowledgement binds the TxnID. InvoiceQuery compares transaction and customer identity, AR, reference, dates, pending state, item, quantity, rate, amount, tax codes, subtotal and sales tax. The original total equals subtotal plus tax in this subset. Balance is separate. Mismatches retain the binding and comparison history. Totals are grouped by logical job. The cron checks expired sessions and rotates through up to 100 dispatched jobs for divergence. Activities require a responsible user who can read the source and issue.
+- Normal users cannot change historical states or read raw XML. Company rules extend to comparisons. Accounting access and application privileges are checked on user actions. The private **_payment_identity()** contract returns the bound TxnID or false. It rechecks source integrity, verified status, connection identity, mapping revision and outstanding issues. Future allocation must also check current customer, AR, remote balance, reconciliation and reversal evidence. No allocation or payment write is available.
+
+## Changed files
+
+Added invoice_xml.py, models/preflight.py, models/invoices.py, models/financial.py, views/invoices.xml, tests/test_invoices.py, INVOICES.md, P3_TESTS.md and this report. Updated __manifest__.py, codec.py, controllers.py, models/__init__.py, models/discovery.py, models/protocol.py, models/queue.py, models/references.py, security/ir.access.csv, views/exchange.xml, tests/__init__.py, tests/check_contract.py, ACCEPTANCE.md, README.md and PROTOCOL.md.
+
+## Execution evidence
+
+The [acceptance register](ACCEPTANCE.md) covers AC-01–45. [Scenario traceability](P3_TESTS.md) maps P3-T01–130 to local methods and narrower checks. These references are not a count of separately executed tests.
+
+| Project .test log | Result |
+|---|---|
+| p3base.log | Original installation run reported 0 failures and 1 error in 80 tests. Windows aborted the HTTP negative-routing response. The controller now drains the bounded body before rejecting the routing argument. |
+| p3migration.log, p3views.log | Upgraded disposable copies of the actual 20.0.2.0.0 schema to 20.0.3.0.0. The original copy had no approved mappings. A separate copy contained one synthetic approved mapping seeded before upgrade. Compared 12 connection identities, 14 job identities and states, 175 event IDs and hashes, and the seeded approval with its original local and remote IDs. No differences in these fields. |
+| p3verified.log | 106 tests, 0 failures, 0 errors including the earlier HTTP test, concurrency and discovery. |
+| p3more.log, p3edges2.log | 33 invoice tests and two accounting edge tests passed. These overlap with other runs. |
+| p3validate.py, tests/check_contract.py | Python, XML, manifest and company rules passed. WSDL, 22 discovery variants, five invoice variants, recovery ID negatives and prohibited operation checks passed against downloaded OSR definitions and local subset rules. |
+| Device scenarios A–I | 9 NOT RUN. No ledger, inventory, COGS or genuine remote posting evidence. |
+
+Intermediate failures are retained. p3target exposed the signed sales tax base. p3retry used an outdated database schema. p3full and p3expanded exposed activity access context, missing comparison data and incomplete descriptions in fixtures. p3check exposed duplicate test tax names and candidate freshness. p3edges needed an explicit absence of default terms. p3final stopped during asset generation without a result. Subsequent runs supersede these logs.
+
+PowerShell reproduction from the project root follows. Use newly generated disposable names for installations and retain each name for its own upgrades. Set the environment variable only for disposable tests because the concurrency harness commits synthetic fixtures. The baseline used the Phase 2 source. The migration also used a PostgreSQL template copy of the earlier disposable database.
+
+```powershell
+$m='gt_quickbooks_desktop_exchange'
+$env:QBD_DISPOSABLE='gtqbd_p1_'+[guid]::NewGuid().ToString('N')
+$argsQbd=@('odoo-20.0/odoo-bin','-c','odoo-20.0/odoo.conf','-d',$env:QBD_DISPOSABLE,
+  '--stop-after-init','--without-demo','--max-cron-threads=0','--http-port=18162')
+.venv/Scripts/python @argsQbd -i $m "--test-tags=/$m" --logfile=.test/p3base.log
+.venv/Scripts/python @argsQbd -u $m "--test-tags=/$m" --logfile=.test/p3full.log
+.venv/Scripts/python @argsQbd "--test-tags=/${m}:TestInvoices" --logfile=.test/p3more.log
+# Replace the database argument with the Phase 2 template copy and use port 18164.
+$env:QBD_DISPOSABLE='gtqbd_p1_72e4322ab9a74b618022e381c351afd8'
+$argsQbd[4]=$env:QBD_DISPOSABLE
+$argsQbd[-1]='--http-port=18164'
+.venv/Scripts/python @argsQbd -u $m "--test-tags=/$m" --logfile=.test/p3suite.log
+# Separate seeded copy, port 18166.
+$env:QBD_DISPOSABLE='gtqbd_p1_82e4322ab9a74b618022e381c351afd9'
+$argsQbd[4]=$env:QBD_DISPOSABLE
+$argsQbd[-1]='--http-port=18166'
+.venv/Scripts/python @argsQbd -u $m --no-http --logfile=.test/p3migration.log
+.venv/Scripts/python @argsQbd "--test-tags=/${m}:TestInvoiceEdges" --logfile=.test/p3edges2.log
+$env:QBD_DISPOSABLE='gtqbd_p1_'+[guid]::NewGuid().ToString('N')
+$argsQbd[4]=$env:QBD_DISPOSABLE
+$argsQbd[-1]='--http-port=18167'
+.venv/Scripts/python @argsQbd -i $m --no-http --logfile=.test/p3clean.log
+.venv/Scripts/python .test/p3validate.py
+.venv/Scripts/python custom_addons/gt_quickbooks_desktop_exchange/tests/check_contract.py
+```
+
+## Remaining gates
+
+Local tests exercise the core of P3-01–12. Release approval remains withheld. Status handling, numeric limits, customer pricing, tax defaults, exact recovery echoes and readback completeness require validation with the licensed SDK and Desktop. OSR structural checks are narrower than SDK schema validation. Device permission setup needs confirmation. Tax groups, UOM conversions, non-ASCII descriptions, compound taxes, installments and global discounts are blocked. There is no general status-only SDK recovery or automatic replay. A failed cleanup remains a review item. Candidate decisions require accounting evidence. No general requeue of blocked snapshots is offered.
+
+Concurrency evidence covers the shared queue, claim and session lock paths. A simultaneous race on the actual InvoiceAdd transport remains untested. Several acceptance scenarios have indirect coverage as noted in the matrix. Browser-level workflow verification, dense batch performance, independent ledger checks and external deployment safeguards remain open. These limitations preclude a full Phase 3 completion claim.
