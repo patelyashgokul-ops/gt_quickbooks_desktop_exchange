@@ -121,3 +121,40 @@ for version in ('8.0', '13.0'):
             assert not validator.validate(tree)
             checked += 1
 print(checked, 'US request variants and negative controls passed OSR-derived subset schemas')
+# Invoice module uses relative imports. Load the two pure codecs without importing Odoo.
+import types
+pkg = types.ModuleType('contract')
+pkg.__path__ = [str(Path(__file__).resolve().parents[1])]
+sys.modules['contract'] = pkg
+from contract import invoice_xml
+
+
+def validate_members(node, definition):
+    assert node.tag == definition['xmlName']
+    members = list(flatten(definition, '13.0'))
+    names13 = [m['xmlName'] for m in members]
+    indices = [names13.index(n.tag) for n in node]
+    assert indices == sorted(indices)
+    for child, index in zip(node, indices):
+        member = members[index]
+        if member.get('maxDT'):
+            assert len(child.text or '') <= int(member['maxDT'])
+        if len(child):
+            validate_members(child, member)
+
+
+sample = dict(CustomerRef='C', ARAccountRef='A', TxnDate='2026-01-01', RefNumber='O123',
+              TermsRef='T', DueDate='2026-02-01', ItemSalesTaxRef='TX', CustomerSalesTaxCodeRef='T',
+              lines=[dict(ItemRef='I', Desc='Part & labor', Quantity='1.5', Rate='2.00', SalesTaxCodeRef='T')]*2)
+for stage in ('Reference','CustomerDate','Add','Readback','Candidate'):
+    name = 'Add' if stage=='Add' else 'Query'
+    definition = json.loads((base/f'p3{name}Rq.json').read_bytes())
+    result = json.loads((base/f'p3{name}Rs.json').read_bytes())
+    assert set(invoice_xml.HEADER + ('TxnID','ExternalGUID','Subtotal','SalesTaxTotal','BalanceRemaining',
+               'InvoiceLineRet','TxnLineID','Quantity','Rate','Amount')) <= set(names(result))
+    data = invoice_xml.request(stage,'1',sample,str(uuid4()),'a'*23,'TXN')
+    rq = codec.parse(data,True)[0][0]
+    validate_members(rq,definition)
+    assert 'TotalAmount' not in data
+print('Five US 13.0 invoice requests and response field sets checked against OSR')
+

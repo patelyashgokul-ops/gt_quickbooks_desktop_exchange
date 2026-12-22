@@ -202,8 +202,7 @@ class Job(models.Model):
         self._lock()
         require(target in TRANSITIONS[self.state], 'Unsafe job transition.')
         if target == 'queued' and self.dependency_job_id:
-            require(self.dependency_job_id.state == 'verified' and (not self.dependency_job_id.sudo().snapshot_payload or
-                    not self.dependency_job_id.sudo().snapshot_payload.get('invoice_version') or
+            require(self.dependency_job_id.state == 'verified' and (not self.dependency_job_id.financial or
                     self.dependency_job_id._payment_identity()), 'Dependency not verified.')
         if target in ('acknowledged', 'verified'):
             require(values.get('binding_id') or self.binding_id, 'Missing acknowledgement.')
@@ -232,7 +231,8 @@ class Job(models.Model):
         elif (self.mapping_revision != connection.mapping_revision or
               (connection.run_id and connection.run_id.state != 'completed')):
             issue = 'invalid_mapping'
-        elif self.dependency_job_id and self.dependency_job_id.state != 'verified':
+        elif self.dependency_job_id and (self.dependency_job_id.state != 'verified' or
+                (self.dependency_job_id.financial and not self.dependency_job_id._payment_identity())):
             issue = 'dependency_missing'
         elif doc.currency_id.name != 'USD' or doc.company_id.currency_id.name != 'USD':
             issue = 'unsupported_currency'

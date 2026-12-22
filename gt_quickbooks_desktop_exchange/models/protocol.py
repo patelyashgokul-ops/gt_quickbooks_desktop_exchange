@@ -188,10 +188,10 @@ class Session(models.Model):
         check(int(args['qbXMLMajorVers']) >= int(self.version.split('.')[0]))
         kind = run.current_query
         if run.scope == 'invoices' and kind not in xml.VERIFY:
-            data = self._financial_send(kind, uid())
+            key = uid()
+            data = self._financial_send(kind, key)
             if not data:
                 return ''
-            key = xml.parse(data, True)[0][0].get('requestID') if kind != 'Cleanup' else uid()
             self._update(dict(request_key=key, pages=self.pages+1))
             c._event('Sent '+kind, key, digest(data))
             return data
@@ -235,7 +235,7 @@ class Session(models.Model):
               'QuickBooks rejected query')
         order = xml.VERIFY + (list(xml.MASTERS) if run.scope == 'masters' else [])
         if run.scope=='invoices':
-            order = order + [('Reference' if run.purpose=='Search' else run.purpose)] + ['reserved']*3
+            order = order + [('Reference' if run.purpose=='Search' else run.purpose)]
         index = order.index(kind)
         if kind in xml.VERIFY:
             check(len(rs) == 1 and rs[0].tag == kind+'Ret')
@@ -245,7 +245,7 @@ class Session(models.Model):
             check(c.enabled and self.verified_at)
             if self._page(kind, rs):
                 index += 1
-        progress = max(1, 100*index//len(order))
+        progress = 12*index if run.scope=='invoices' else max(1, 100*index//len(order))
         self._update(dict(request_key=False))
         c._event('Received '+kind, key, digest(data), progress)
         if progress == 100:

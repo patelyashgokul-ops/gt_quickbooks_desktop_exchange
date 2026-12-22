@@ -18,14 +18,17 @@ class Connector(http.Controller):
         service = request.env['gt.qbd.connection'].sudo().with_context({})
         try:
             with request.env.cr.savepoint():
+                codec.check(req.content_length and req.content_length <= codec.LIMIT)
+                # Drain bounded POST data before rejecting routing arguments. Windows
+                # can otherwise reset the socket while delivering the SOAP fault.
+                payload = req.get_data(cache=True)
                 codec.check(req.mimetype in codec.SOAP and not req.query_string and 'session_id' not in req.cookies)
                 codec.check(list(config['db_name'] or []) == [request.env.cr.dbname])
                 codec.check(service._connector_origin() == req.host_url.rstrip('/'))
                 action = req.headers.get('SOAPAction', '').strip('"')
                 alt = req.mimetype_params.get('action')
                 codec.check(not alt or not action or alt == action)
-                codec.check(req.content_length and req.content_length <= codec.LIMIT)
-                name, args = codec.decode(req.get_data(cache=True), soap, action or alt)
+                name, args = codec.decode(payload, soap, action or alt)
                 result = service._callback(name, args, req.remote_addr or 'unknown')
                 data = codec.encode(soap, name, result)
         except (ValueError, XMLSyntaxError, ValidationError, LockError):

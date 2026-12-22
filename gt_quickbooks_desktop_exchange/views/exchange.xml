@@ -302,7 +302,7 @@
                   <button type="object" name="action_scan" string="Find existing invoices" invisible="state not in ['blocked','uncertain']" groups="gt_quickbooks_desktop_exchange.group_qbd_operator"/>
                 </group>
                 <field name="evidence_ids" readonly="1" invisible="not financial">
-                  <list><field name="create_date"/><field name="stage"/><field name="txn"/><field name="result" widget="badge"/><field name="comparison" string="Expected / returned"/></list>
+                  <list><field name="create_date"/><field name="stage"/><field name="txn"/><field name="result" widget="badge"/><field name="comparison" string="Expected / returned"/><button name="action_review" type="object" string="Review" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" invisible="stage not in ['Reference','CustomerDate','Candidate'] or not txn"/></list>
                 </field>
                 <field name="attempt_ids" readonly="1"/>
             </sheet></form>
