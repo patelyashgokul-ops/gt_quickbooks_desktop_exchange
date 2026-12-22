@@ -1,0 +1,44 @@
+from odoo import http
+from odoo.http import request
+from odoo.tools import config
+from odoo.exceptions import ValidationError
+from lxml.etree import XMLSyntaxError
+
+from . import codec
+
+
+class Connector(http.Controller):
+    @http.route(codec.PATH, type='http', auth='public', methods=['POST'], csrf=False,
+                save_session=False, max_content_length=codec.LIMIT)
+    def callback(self, **params):
+        req = request.httprequest
+        mime = req.mimetype if req.mimetype in codec.SOAP else 'text/xml'
+        soap = codec.SOAP[mime]
+        headers = [('Content-Type', mime+'; charset=utf-8'), ('Cache-Control', 'no-store')]
+        service = request.env['gt.qbd.connection'].sudo().with_context({})
+        try:
+            with request.env.cr.savepoint():
+                codec.check(req.mimetype in codec.SOAP and not req.query_string and not req.cookies)
+                codec.check(list(config['db_name'] or []) == [request.env.cr.dbname])
+                codec.check(service._origin() == req.host_url.rstrip('/'))
+                action = req.headers.get('SOAPAction', '').strip('"')
+                alt = req.mimetype_params.get('action')
+                codec.check(not alt or not action or alt == action)
+                codec.check(req.content_length and req.content_length <= codec.LIMIT)
+                name, args = codec.decode(req.get_data(cache=True), soap, action or alt)
+                result = service._callback(name, args, req.remote_addr or 'unknown')
+                data = codec.encode(soap, name, result)
+        except (ValueError, XMLSyntaxError, ValidationError):
+            return request.make_response(codec.encode(soap), headers, status=500)
+        return request.make_response(data, headers)
+
+    @http.route(codec.PATH+'/<int:connection>/configuration.qwc', type='http',
+                auth='user', methods=['GET'])
+    def download(self, connection, **params):
+        record = request.env['gt.qbd.connection'].browse(connection).exists()
+        if not record:
+            return request.not_found()
+        return request.make_response(record._configuration(), [
+            ('Content-Type', 'application/xml; charset=utf-8'),
+            ('Content-Disposition', 'attachment; filename="QuickBooks-Exchange-%d.qwc"' % connection),
+            ('Cache-Control', 'private, no-store')])
