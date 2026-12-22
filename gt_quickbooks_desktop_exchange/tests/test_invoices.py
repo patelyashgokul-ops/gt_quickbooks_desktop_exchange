@@ -375,8 +375,8 @@ class TestInvoices(ExchangeCase, HttpCase):
                 sp.rollback()
 
     def test_invalid_taxes(self):
-        other=self.tax.copy(dict(amount=4))
-        included=self.tax.copy(dict(price_include_override='tax_included'))
+        other=self.tax.copy(dict(name='Additional 4 percent',amount=4))
+        included=self.tax.copy(dict(name='Inclusive 8 percent',price_include_override='tax_included'))
         for taxes in [(included,), (self.tax | other,), (self.tax,other)]:
             invoice=self._create_invoice(partner_id=self.partner_a,post=True,invoice_payment_term_id=False,
                 invoice_line_ids=[self._prepare_invoice_line(name='Tax test',product_id=self.product,

@@ -48,11 +48,15 @@ class Readback(models.Model):
         require(isinstance(reason,str) and 10 <= len(reason.strip()) <= 500, 'Document independent evidence.')
         job = self.job_id.sudo()
         if link:
-            require(self.stage=='Candidate' and self.result=='verified' and self.connection_id._fresh(self.create_date)
-                    and self.run_id == self.connection_id.run_id and self.run_id.state=='completed'
-                    and not job._diverged() and job.snapshot_payload['file']==self.connection_id.verified_company_identity
-                    and not any(r.txn and r.txn != self.txn and r.decision!='unrelated' for r in job.evidence_ids),
-                    'Resolve other candidates and refresh exact transaction verification first.')
+            require(self.stage=='Candidate' and self.result=='verified',
+                    'Request a matching exact TxnID comparison first.')
+            require(self.run_id == self.connection_id.run_id and self.run_id.state=='completed'
+                    and self.connection_id._fresh(self.run_id.finished_at),
+                    'Refresh the candidate in a new connector run.')
+            require(not job._diverged() and job.snapshot_payload['file']==self.connection_id.verified_company_identity,
+                    'The source or company identity changed.')
+            require(not any(r.txn and r.txn != self.txn and r.decision!='unrelated' for r in job.evidence_ids),
+                    'Resolve other invoice candidates first.')
             require(not self.details.get('ExternalGUID') or guid(self.details['ExternalGUID']) == guid(job.job_uuid),
                     'Conflicting external invoice identity.')
             job._bind(self.details, existing=True)
