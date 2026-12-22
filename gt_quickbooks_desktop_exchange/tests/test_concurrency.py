@@ -1,5 +1,6 @@
 """Opt-in because committed fixtures must be visible to independent transactions."""
 import os
+from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest import SkipTest
@@ -44,28 +45,29 @@ class TestConcurrency(TransactionCase):
         gate = Barrier(2, timeout=15)
 
         def compete(env):
-            with env.cr as cr:
-                cr.execute('SELECT pg_backend_pid()')
-                pid, = cr.fetchone()
-                gate.wait()
-                try:
-                    if claim:
-                        result = env['gt.qbd.job'].browse(self.job)._claim()
-                    else:
-                        result = env['gt.qbd.job']._enqueue(env['gt.qbd.connection'].browse(self.connection),
-                                                          env['account.move'].browse(self.invoice))
-                    outcome = bool(result)
-                except LockError:
-                    outcome = False
-                gate.wait()
-                return pid, outcome
+            cr = env.cr
+            cr.execute('SELECT pg_backend_pid()')
+            pid, = cr.fetchone()
+            gate.wait()
+            try:
+                if claim:
+                    result = env['gt.qbd.job'].browse(self.job)._claim()
+                else:
+                    result = env['gt.qbd.job']._enqueue(env['gt.qbd.connection'].browse(self.connection),
+                                                      env['account.move'].browse(self.invoice))
+                outcome = bool(result)
+            except LockError:
+                outcome = False
+            gate.wait()
+            return pid, outcome
 
         # The module loader holds Registry._lock on the test runner thread.
         # Initialize both transactions there before transferring each to one worker.
-        workers = [api.Environment(self.registry.cursor(), SUPERUSER_ID,
-                                   {'allowed_company_ids': [self.company]}) for _ in range(2)]
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(compete, workers))
+        with ExitStack() as stack:
+            workers = [api.Environment(stack.enter_context(self.registry.cursor()), SUPERUSER_ID,
+                                       {'allowed_company_ids': [self.company]}) for _ in range(2)]
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(compete, workers))
         self.assertNotEqual(results[0][0], results[1][0])
         self.assertCountEqual([ok for _, ok in results], [True, False])
         with self.registry.cursor() as cr:
