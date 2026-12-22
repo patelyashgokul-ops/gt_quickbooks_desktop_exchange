@@ -353,3 +353,94 @@ class TestInvoices(ExchangeCase, HttpCase):
                 invoice_line_ids=[self._prepare_invoice_line(product_id=self.product,price_unit=50)])
             self.assertEqual(self.wizard(doc).eligible,0)
 
+    def test_master_constraints(self):
+        for kind, patch_values in [
+                ('customer', dict(remote_active=False)),
+                ('customer', dict(details=dict(PriceLevelRef='Special'))),
+                ('item', dict(details=dict(UnitOfMeasureSetRef='Boxes'))),
+                ('item', dict(details=dict(income='Other'))),
+                ('item', dict(details=dict(kind='ItemInventoryRet'))),
+                ('receivable_account', dict(details=dict(AccountType='Bank'))),
+                ('revenue_account', dict(details=dict(AccountType='Expense'))),
+                ('tax_item', dict(details=dict(TaxRate='8.001'))),
+                ('tax_code', dict(details=dict(IsTaxable='false'))),
+                ('item', dict(last_verified_at=now()-timedelta(hours=2)))]:
+            with self.subTest(kind=kind, values=patch_values), self.env.cr.savepoint() as sp:
+                ref=self.maps[kind].remote_record_id
+                if 'details' in patch_values:
+                    patch_values['details'] = dict(ref.details, **patch_values['details'])
+                ref._update(patch_values)
+                with self.assertRaises(ValidationError):
+                    self.inspect()
+                sp.rollback()
+
+    def test_invalid_taxes(self):
+        other=self.tax.copy(dict(amount=4))
+        included=self.tax.copy(dict(price_include_override='tax_included'))
+        for taxes in [(included,), (self.tax | other,), (self.tax,other)]:
+            invoice=self._create_invoice(partner_id=self.partner_a,post=True,invoice_payment_term_id=False,
+                invoice_line_ids=[self._prepare_invoice_line(name='Tax test',product_id=self.product,
+                    price_unit=100,tax_ids=t) for t in taxes])
+            with self.assertRaises(ValidationError):
+                self.inspect(invoice)
+        with self.assertRaises(ValidationError):
+            self.inspect(self.make(lines=[(1,.06,0),(1,.06,0)]))
+
+    def test_batch_and_access(self):
+        from odoo import Command
+        self.operator.write({'group_ids':[Command.link(self.env.ref('account.group_account_manager').id)]})
+        self.startPatcher(patch.object(invoices,'DEVICE_VERIFIED',True))
+        other = self.make(lines=[(2.5,100,10)])
+        selection = self.as_user(self.doc | self.make(False) | other, self.operator)
+        action = selection.action_qbd_preflight()
+        wizard = self.as_user(self.env['gt.qbd.preflight'].browse(action['res_id']), self.operator)
+        self.assertEqual(wizard.eligible,2)
+        wizard.action_queue()
+        batch = self.doc.qbd_jobs.batch_id
+        self.assertEqual(batch.total_count,2)
+        self.assertIn('1323.00', batch.control)
+        wizard.action_queue()
+        self.assertEqual(len(self.doc.qbd_jobs),1)
+        self.assertFalse(self.as_user(self.env['gt.qbd.job'],self.other).search([('id','=',self.doc.qbd_jobs.id)]))
+        with self.assertRaises(AccessError):
+            self.as_user(self.doc.qbd_jobs,self.operator).read(['snapshot_payload'])
+
+    def test_snapshot_stale(self):
+        self.begin()
+        snapshot = self.job.snapshot_hash
+        self.maps['item'].action_archive()
+        for _ in range(2):
+            self.assertGreater(self.receive(response(self.send(),code='1')),0)
+        self.assertFalse(self.send())
+        self.env.invalidate_all()
+        self.assertEqual(self.job.snapshot_hash,snapshot)
+        self.assertEqual(self.job.state,'blocked')
+        self.assertFalse(self.job.dispatched_at)
+
+    def test_uncorrelated(self):
+        query=self.dispatch()
+        key=codec.parse(query,True)[0][0].get('requestID')
+        self.assertEqual(self.receive(self.ack(query).replace(key,'unrelated')),-1)
+        self.env.invalidate_all()
+        self.assertEqual(self.job.state,'uncertain')
+        self.assertFalse(self.job.binding_id)
+
+    def test_unknown_status(self):
+        query=self.dispatch()
+        self.assertEqual(self.receive(self.ack(query,code='9999',severity='Error')),-1)
+        self.env.invalidate_all()
+        self.assertEqual(self.job.state,'uncertain')
+        self.assertEqual(self.job.exact_request,query)
+
+    def test_external_change(self):
+        self.test_http_invoice()
+        self.job.action_readback()
+        self.ticket=self.call('authenticate',strUserName=self.conn.qbwc_username,strPassword=self.password)[0].text
+        for body in (HOST,company(self.conn),PREFS,self.returned('999.99')):
+            self.assertGreater(self.receive(response(self.send(),body)),0)
+        self.env.invalidate_all()
+        self.assertEqual(len(self.job.evidence_ids),3)
+        self.assertEqual(self.job.state,'acknowledged')
+        self.assertEqual(self.job.verification,'mismatch')
+        self.assertFalse(self.job._payment_identity())
+

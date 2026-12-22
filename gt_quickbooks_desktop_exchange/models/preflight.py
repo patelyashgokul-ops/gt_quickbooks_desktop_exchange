@@ -76,6 +76,14 @@ def inspect(c, move, mappings):
     rate = Decimal(0)
     products = entries.filtered(lambda l: l.display_type == 'product').sorted(lambda l: (l.sequence, l.id))
     require(0 < len(products) <= 100, 'LINES - Require 1 to 100 product lines.')
+    missing = set()
+    for kind, records in [('item', products.product_id), ('revenue_account', products.account_id),
+                          ('receivable_account', ar.account_id), ('tax_code', products.tax_ids),
+                          ('tax_item', products.tax_ids.filtered(lambda t:t.amount))]:
+        for record in records:
+            if (kind,record.id) not in mappings:
+                missing.add('%s (%s)' % (kind, record.display_name))
+    require(not missing, 'MAPPING - Approve '+', '.join(sorted(missing)))
     taxes = products.tax_ids.filtered(lambda t: t.amount)
     require(len(taxes) <= 1, 'TAX - Multiple rates unsupported.')
     for line in products:
@@ -139,6 +147,9 @@ def inspect(c, move, mappings):
     require(number and number != '/', 'NUMBER - Missing invoice number.')
     reference = number if number.isascii() and number.isprintable() and len(number)<=11 else 'O'+str(move.id)
     return dict(invoice_version=1, version='13.0', source=source(move), file=c.verified_company_identity,
+        company=c.company_id.id, connection=c.id, move=move.id, invoice_date=str(move.invoice_date),
+        accounting_date=str(move.date), ar_account=ar.account_id.id, rate=str(rate),
+        protective=str(c.configured_closing_date), tax_policy='US exclusive single rate',
         revision=c.mapping_revision, cutoff=str(c.detected_closing_date), start=str(c.exchange_start_date),
         number=number, currency=move.currency_id.id, partner=move.commercial_partner_id.id,
         CustomerRef=customer.remote_list_id, ARAccountRef=mapped('receivable_account', ar.account_id).remote_list_id,
