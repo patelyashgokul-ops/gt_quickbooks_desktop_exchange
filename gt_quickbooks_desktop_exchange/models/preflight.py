@@ -126,7 +126,7 @@ def inspect(c, move, mappings):
             Rate=money(effective), Amount=money(amount), SalesTaxCodeRef=code))
     journal = entries.filtered(lambda l: l.display_type == 'tax')
     require((not taxes or (len(journal) == 1 and journal.tax_line_id == taxes and
-             money(journal.tax_base_amount) == money(taxable))) and
+             money(-journal.tax_base_amount) == money(taxable))) and
             all(l.tax_line_id in products.tax_ids for l in journal) and
             tax_total == cents(taxable*rate/100) == decimal(money(move.amount_tax)) ==
             sum(-decimal(money(l.balance)) for l in journal) and

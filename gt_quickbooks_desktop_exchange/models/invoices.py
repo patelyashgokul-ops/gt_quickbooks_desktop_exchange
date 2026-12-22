@@ -61,6 +61,14 @@ class Connection(models.Model):
 
     @api.model
     def _expire_financial(self):
+        # Indexed bounded rotation also covers line-only changes after dispatch.
+        jobs = self.env['gt.qbd.job'].sudo().search([('financial','=',True), ('divergent','=',False),
+            ('state','in',['in_flight','acknowledged','verified','uncertain'])],
+            order='checked_at asc nulls first, id', limit=100)
+        for job in jobs:
+            job._diverged()
+        if jobs:
+            jobs._update(dict(checked_at=now()))
         for c in self.sudo().search([('run_id.scope','=','invoices'), ('run_id.state','=','running')]):
             c._lock()
             if c.run_id.state == 'running' and c.run_id.scope == 'invoices' and not c._live():
@@ -197,7 +205,8 @@ class InvoiceJob(models.Model):
     difference = fields.Monetary()
     verification = fields.Selection(choices('pending verified mismatch unavailable remote_missing requires_review'))
     evidence_ids = fields.One2many('gt.qbd.readback','job_id')
-    divergent = fields.Boolean()
+    checked_at = fields.Datetime(index=True)
+    divergent = fields.Boolean(default=False)
     remote_txn = fields.Char(related='binding_id.remote_txn_id')
 
     def _schedule(self, purpose, txn=None):

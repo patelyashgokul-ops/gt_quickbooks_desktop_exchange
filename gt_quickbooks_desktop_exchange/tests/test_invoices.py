@@ -221,3 +221,80 @@ class TestInvoices(ExchangeCase, HttpCase):
         self.assertEqual(self.job.verification,'mismatch')
         self.assertFalse(self.job._payment_identity())
 
+
+    def test_paid(self):
+        initial = self.inspect()
+        for amount in (80,1000):
+            self.pay_with_statement_line(self.doc,self.company_data['default_journal_bank'].id,
+                                         self.doc.date,amount)
+            self.assertEqual(self.doc.amount_residual,1000 if amount==80 else 0)
+            self.assertEqual(self.inspect(),initial)
+
+    def test_mixed_exempt(self):
+        item = self.product.copy()
+        c = self.conn
+        for category,key,details in [('sales_tax_code','NON',dict(kind='SalesTaxCodeRet',IsTaxable='false')),
+                                     ('item','Other',dict(kind='ItemNonInventoryRet',income='Sales',SalesTaxCodeRef='NON'))]:
+            ref = self.env['gt.qbd.remote.record']._insert(dict(company_id=c.company_id.id,connection_id=c.id,
+                seen_run_id=c.run_id.id,record_type=category,remote_list_id=key,remote_full_name=key,
+                remote_edit_sequence='1',last_verified_at=now(),details=dict(details,projection=3)))
+        self.env['gt.qbd.mapping'].create(dict(company_id=c.company_id.id,connection_id=c.id,
+            mapping_type='item',product_id=item.id,remote_record_id=ref.id)).action_approve()
+        exempt = self._prepare_invoice_line(product_id=item,price_unit=400,tax_ids=[])
+        mixed = self._create_invoice(partner_id=self.partner_a, post=True, invoice_payment_term_id=False,
+            invoice_line_ids=[exempt,self._prepare_invoice_line(product_id=self.product,price_unit=600,tax_ids=self.tax)])
+        self.assertEqual(self.inspect(mixed)['original'],'1048.00')
+        self.maps['customer'].remote_record_id._update(dict(details=dict(kind='CustomerRet',projection=3,SalesTaxCodeRef='NON')))
+        only = self._create_invoice(partner_id=self.partner_a, post=True, invoice_payment_term_id=False,
+            invoice_line_ids=[self._prepare_invoice_line(product_id=item,price_unit=1000,tax_ids=[])])
+        self.assertEqual(self.inspect(only)['original'],'1000.00')
+
+    def test_change_after_queue(self):
+        self.begin()
+        self.conn._update(dict(configured_closing_date=self.doc.date))
+        for _ in range(2):
+            self.assertGreater(self.receive(response(self.send(),code='1')),0)
+        self.assertFalse(self.send())
+        self.env.invalidate_all()
+        self.assertFalse(self.job.exact_request)
+        self.assertEqual(self.job.state,'blocked')
+        self.assertEqual(self.env['gt.qbd.exception'].search([('job_id','=',self.job.id)]).exception_type,'closed_period')
+
+    def test_recovery_conflict(self):
+        query=self.dispatch()
+        self.assertEqual(self.receive(self.ack(query).replace('messageSetStatusCode="0"','messageSetStatusCode="9001"')),-1)
+        self.env.invalidate_all()
+        self.assertFalse(self.job.binding_id)
+        self.assertEqual(self.job.state,'uncertain')
+        self.assertEqual(self.job.attempt_ids.recovery_identifier,self.job.recovery)
+
+    def test_timeout(self):
+        self.dispatch()
+        self.env.invalidate_all()
+        self.job.dispatch_session_id._update(dict(expires_at=now()-timedelta(seconds=1)))
+        self.conn._expire_financial()
+        self.assertEqual(self.job.state,'uncertain')
+        self.assertEqual(len(self.job.attempt_ids),1)
+
+    def test_compare(self):
+        from ..invoice_xml import compare
+        self.dispatch()
+        for name, old, changed in [('CustomerRef','Buyer','Wrong'),('ARAccountRef','AR','Wrong'),
+                ('Subtotal','1000.00','999.99'),('SalesTaxTotal','80.00','79.99'),
+                ('DueDate',str(self.doc.invoice_date_due),'2022-03-14'),('TxnDate',str(self.doc.date),'2020-03-15')]:
+            node=codec.parse(self.returned())
+            child=node.find(name+('/ListID' if name.endswith('Ref') else ''))
+            self.assertEqual(child.text,old)
+            child.text=changed
+            self.assertIn(name,compare(node,self.job.snapshot_payload)['differences'])
+
+    def test_source_change(self):
+        query=self.dispatch()
+        self.assertEqual(self.receive(self.ack(query)),80)
+        self.env.invalidate_all()
+        self.doc.button_draft()
+        self.conn._expire_financial()
+        self.assertTrue(self.job.divergent)
+        self.assertEqual(self.job.binding_id.remote_txn_id,'TX')
+        self.assertEqual(self.wizard().eligible,0)
+

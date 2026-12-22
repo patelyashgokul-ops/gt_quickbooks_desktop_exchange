@@ -330,6 +330,7 @@ class ExceptionRecord(models.Model):
     _inherit = 'gt.qbd.scoped'
     _rec_name = 'exception_type'
 
+    activity_id = fields.Many2one('mail.activity', ondelete='set null', groups='.')
     severity = fields.Selection(choices('high review'), compute='_severity')
 
     @api.depends('exception_type')
@@ -356,9 +357,17 @@ class ExceptionRecord(models.Model):
     @api.model
     def _raise_issue(self, connection, category, job=None):
         require(not job or job.connection_id == connection, 'Incorrect exception scope.')
-        return self.sudo()._insert(dict(connection_id=connection.id, company_id=connection.company_id.id,
+        issue = self.sudo()._insert(dict(connection_id=connection.id, company_id=connection.company_id.id,
             exception_type=category, responsible_user_id=connection.responsible_user_id.id,
             job_id=job.id if job else False))
+        owner = issue.responsible_user_id
+        if (job and job.financial and owner and owner.active and
+                job.move_id.with_user(owner).has_access('read') and
+                issue.with_user(owner).has_access('read')):
+            activity = job.move_id.sudo().activity_schedule('mail.mail_activity_data_todo',
+                user_id=owner.id, summary='QuickBooks review - '+category.replace('_',' '))
+            issue._update(dict(activity_id=activity.id))
+        return issue
 
     def action_investigate(self):
         self._authorize('operator')
@@ -379,3 +388,6 @@ class ExceptionRecord(models.Model):
         require(self.state != 'resolved' and (self.resolution_reason or '').strip()
                 and (self.evidence_reference or '').strip(), 'Enter a reason and evidence reference.')
         self._update(dict(state='resolved', resolved_at=fields.Datetime.now(), resolved_by=self.env.uid))
+        if self.sudo().activity_id:
+            self.sudo().activity_id.action_feedback()
+        self.connection_id._event('Resolved '+self.exception_type, str(self.id), digest(self.evidence_reference))

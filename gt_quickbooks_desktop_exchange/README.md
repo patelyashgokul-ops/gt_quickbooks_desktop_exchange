@@ -1,8 +1,8 @@
 # QuickBooks Desktop Exchange
 
-Golok Technology · 20.0.2.0.0 · Odoo 20 Community · OPL-1 · USD 219
+Golok Technology · 20.0.3.0.0 · Odoo 20 Community · OPL-1 · USD 219
 
-**Read-only discovery for evaluation. Financial invoice and payment export are unavailable.** The target is US QuickBooks Desktop Enterprise 24.0 with USD and multicurrency disabled. Genuine interoperability has not been verified. Do not deploy against a customer file. See [Phase 2 evidence](PHASE2.md) and [protocol register](PROTOCOL.md).
+**Invoice preflight and simulated verification. Live writes are disabled.** See the [invoice guide](INVOICES.md) and [Phase 3 evidence](PHASE3.md). The target is US QuickBooks Desktop Enterprise 24.0 with USD and multicurrency disabled. Genuine interoperability has not been verified. Do not deploy against a customer file. See [Phase 2 evidence](PHASE2.md) and [protocol register](PROTOCOL.md).
 
 [Request a demo](mailto:patelyash.gokul@gmail.com?subject=Schedule%20Demo%20-%20QuickBooks%20Desktop%20Exchange) · [Acceptance register](ACCEPTANCE.md) · [Phase 1 evidence](PHASE1.md)
 
