@@ -7,7 +7,7 @@
                 <field name="name"/>
                 <field name="company_id"/>
                 <field name="qbwc_username"/>
-                <field name="enabled"/>
+                <field name="health"/><field name="enabled"/>
                 <field name="responsible_user_id"/>
                 <field name="state"/>
             </list>
@@ -31,7 +31,7 @@
                 <field name="enabled" readonly="1"/>
                 <field name="responsible_user_id" readonly="0"/>
             </group><group>
-                <field name="expected_company_file" readonly="0"/>
+                <field name="expected_name"/><field name="expected_company_file"/>
                 <field name="exchange_start_date" readonly="0"/>
                 <field name="configured_closing_date" readonly="0"/>
                 <field name="detected_closing_date" readonly="1"/>
@@ -49,6 +49,53 @@
                 <field name="notes" readonly="0"/>
             </group></group>
 
+            
+            <notebook>
+              <page string="Web Connector Setup" groups="gt_quickbooks_desktop_exchange.group_qbd_manager">
+                <p>1. Configure the HTTPS origin in System Parameters under gt_qbd.origin. Enter the exact company name and optional Windows path above. Save and rotate the password.</p>
+                <button type="object" name="action_download" string="Download Web Connector Configuration" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" />
+                <p>2. Open the intended company as administrator on Windows. Add the QWC in Web Connector, approve integrated access and enter the one-time password. Confirm any required USD evidence on Accounting Preferences.</p>
+                <button type="object" name="action_verify" string="Queue verification" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" />
+                <p>3. Run Update Selected in Web Connector. Reload this form and review the identity and compatibility before confirming.</p>
+                <group>
+                <field name="health" readonly="1"/>
+                <field name="remote_company_name" readonly="1"/>
+                <field name="pending_review" readonly="1"/></group>
+                <button type="object" name="action_confirm" string="Confirm enrollment" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" invisible="not pending_review"/>
+              </page>
+              <page string="Compatibility"><group>
+                <field name="negotiated_qbxml_version" readonly="1"/>
+                <field name="host_info" readonly="1"/>
+                <field name="sales_tax" readonly="1"/></group></page>
+              <page string="Accounting Preferences">
+                <group>
+                <field name="period_status" readonly="1"/>
+                <field name="closing_date_source" readonly="1"/>
+                <field name="cutoff" readonly="1"/>
+                <field name="evidence_at" readonly="1"/>
+                <field name="evidence_by" readonly="1"/></group>
+                <group groups="gt_quickbooks_desktop_exchange.group_qbd_manager">
+                  <field name="evidence"/><field name="manual_date"/><field name="confirmed_open"/>
+                  <button type="object" name="action_attest" string="Confirm USD and closing evidence" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" confirm="I verified USD, single currency and the closing policy in the intended company file."/>
+                </group>
+              </page>
+              <page string="Master Data">
+                <p>Refresh queues work for Windows Web Connector. Financial export is unavailable.</p>
+                <button type="object" name="action_refresh" string="Refresh Masters" groups="gt_quickbooks_desktop_exchange.group_qbd_operator" invisible="not enabled"/>
+                <group><field name="page_size"/>
+                <field name="health" readonly="1"/>
+                <field name="run_id" readonly="1"/>
+                <field name="last_refresh" readonly="1"/>
+                <field name="exception_count" readonly="1"/></group>
+              </page>
+              <page string="Diagnostics" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"><group>
+                <field name="last_auth" readonly="1"/>
+                <field name="last_callback" readonly="1"/>
+                <field name="last_completed" readonly="1"/>
+                <field name="last_failure" readonly="1"/>
+                <field name="last_error" readonly="1"/>
+                <field name="generation" readonly="1"/></group></page>
+            </notebook>
             </sheet></form>
         </field>
     </record>
@@ -95,6 +142,9 @@
                 <field name="mapping_type" readonly="state != 'draft'"/>
                 <field name="remote_record_id" readonly="state != 'draft'" domain="[('connection_id','=',connection_id),('remote_active','=',True)]" options="{'no_create':True}"/>
             </group><group>
+                
+                <field name="remote_details" readonly="1"/>
+                <field name="invalid_reason" readonly="1"/>
                 <field name="partner_id" readonly="state != 'draft'" invisible="mapping_type not in ['customer']" options="{'no_create':True}"/>
                 <field name="product_id" readonly="state != 'draft'" invisible="mapping_type not in ['item']" options="{'no_create':True}"/>
                 <field name="account_id" readonly="state != 'draft'" invisible="mapping_type not in ['receivable_account','deposit_account']" options="{'no_create':True}"/>
@@ -453,6 +503,9 @@
             </group><group>
                 <field name="remote_edit_sequence" readonly="1"/>
                 <field name="last_verified_at" readonly="1"/>
+                
+                <field name="details" readonly="1"/>
+                <field name="seen_run_id" readonly="1"/>
                 <field name="metadata" readonly="1"/>
             </group></group>
 
@@ -508,7 +561,7 @@
         <field name="res_model">gt.qbd.connection</field>
         <field name="view_mode">list,form</field>
 
-        <field name="help" type="html"><p>Configure a company connection. Live verification is unavailable in this phase.</p></field>
+        <field name="help" type="html"><p>Configure a company connection. Queue verification and run Web Connector on Windows.</p></field>
     </record>
     <menuitem id="menu_action_35" name="Connections" sequence="36" parent="config" action="action_35"/>
     <record id="action_37" model="ir.actions.act_window">
@@ -517,7 +570,7 @@
         <field name="view_mode">list,form</field>
         <field name="domain">[('mapping_type','in',["customer"])]</field>
         <field name="context">{'default_mapping_type':'customer'}</field>
-        <field name="help" type="html"><p>Mappings require verified references from future Desktop discovery.</p></field>
+        <field name="help" type="html"><p>Mappings require verified references from a completed refresh.</p></field>
     </record>
     <menuitem id="menu_action_37" name="Customer Mapping" sequence="38" parent="config" action="action_37"/>
     <record id="action_39" model="ir.actions.act_window">
@@ -526,7 +579,7 @@
         <field name="view_mode">list,form</field>
         <field name="domain">[('mapping_type','in',["item"])]</field>
         <field name="context">{'default_mapping_type':'item'}</field>
-        <field name="help" type="html"><p>Mappings require verified references from future Desktop discovery.</p></field>
+        <field name="help" type="html"><p>Mappings require verified references from a completed refresh.</p></field>
     </record>
     <menuitem id="menu_action_39" name="Item Mapping" sequence="40" parent="config" action="action_39"/>
     <record id="action_41" model="ir.actions.act_window">
@@ -535,7 +588,7 @@
         <field name="view_mode">list,form</field>
         <field name="domain">[('mapping_type','in',["receivable_account","deposit_account"])]</field>
         <field name="context">{'default_mapping_type':'receivable_account'}</field>
-        <field name="help" type="html"><p>Mappings require verified references from future Desktop discovery.</p></field>
+        <field name="help" type="html"><p>Mappings require verified references from a completed refresh.</p></field>
     </record>
     <menuitem id="menu_action_41" name="Account Mapping" sequence="42" parent="config" action="action_41"/>
     <record id="action_43" model="ir.actions.act_window">
@@ -544,7 +597,7 @@
         <field name="view_mode">list,form</field>
         <field name="domain">[('mapping_type','in',["tax_item","tax_code"])]</field>
         <field name="context">{'default_mapping_type':'tax_item'}</field>
-        <field name="help" type="html"><p>Mappings require verified references from future Desktop discovery.</p></field>
+        <field name="help" type="html"><p>Mappings require verified references from a completed refresh.</p></field>
     </record>
     <menuitem id="menu_action_43" name="Tax Mapping" sequence="44" parent="config" action="action_43"/>
     <record id="action_45" model="ir.actions.act_window">
@@ -553,7 +606,7 @@
         <field name="view_mode">list,form</field>
         <field name="domain">[('mapping_type','in',["payment_method"])]</field>
         <field name="context">{'default_mapping_type':'payment_method'}</field>
-        <field name="help" type="html"><p>Mappings require verified references from future Desktop discovery.</p></field>
+        <field name="help" type="html"><p>Mappings require verified references from a completed refresh.</p></field>
     </record>
     <menuitem id="menu_action_45" name="Payment Mapping" sequence="46" parent="config" action="action_45"/>
     <record id="action_47" model="ir.actions.act_window">
@@ -562,7 +615,53 @@
         <field name="view_mode">list,form</field>
         <field name="domain">[('mapping_type','in',["payment_term"])]</field>
         <field name="context">{'default_mapping_type':'payment_term'}</field>
-        <field name="help" type="html"><p>Mappings require verified references from future Desktop discovery.</p></field>
+        <field name="help" type="html"><p>Mappings require verified references from a completed refresh.</p></field>
     </record>
     <menuitem id="menu_action_47" name="Payment Terms Mapping" sequence="48" parent="config" action="action_47"/>
+
+    <record id="run_list" model="ir.ui.view">
+        <field name="name">gt.qbd.run.list</field><field name="model">gt.qbd.run</field>
+        <field name="arch" type="xml"><list create="0" edit="0" delete="0" decoration-danger="state == 'failed'">
+            <field name="state" widget="badge"/>
+                <field name="connection_id" readonly="1"/>
+                <field name="scope" readonly="1"/>
+                <field name="requested_by" readonly="1"/>
+                <field name="create_date" readonly="1"/>
+                <field name="current_query" readonly="1"/>
+                <field name="created_count" readonly="1"/>
+                <field name="updated_count" readonly="1"/>
+                <field name="unchanged_count" readonly="1"/>
+                <field name="error" readonly="1"/>
+        </list></field>
+    </record>
+    <record id="run_form" model="ir.ui.view">
+        <field name="name">gt.qbd.run.form</field><field name="model">gt.qbd.run</field>
+        <field name="arch" type="xml"><form create="0" edit="0" delete="0">
+        <sheet><group>
+                <field name="name" readonly="1"/>
+                <field name="connection_id" readonly="1"/>
+                <field name="scope" readonly="1"/>
+                <field name="requested_by" readonly="1"/>
+                <field name="state" readonly="1"/>
+                <field name="started_at" readonly="1"/>
+                <field name="finished_at" readonly="1"/>
+                <field name="current_query" readonly="1"/>
+                <field name="created_count" readonly="1"/>
+                <field name="updated_count" readonly="1"/>
+                <field name="unchanged_count" readonly="1"/>
+                <field name="error" readonly="1"/></group>
+        <field name="events" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"><list>
+                <field name="create_date" readonly="1"/>
+                <field name="name" readonly="1"/>
+                <field name="correlation" readonly="1"/>
+                <field name="payload_hash" readonly="1"/>
+                <field name="progress" readonly="1"/></list></field>
+        </sheet></form></field>
+    </record>
+    <record id="runs" model="ir.actions.act_window"><field name="name">Master Discovery Runs</field>
+        <field name="res_model">gt.qbd.run</field><field name="view_mode">list,form</field></record>
+    <menuitem id="runs_menu" parent="exchange" action="runs"/>
+    <record id="references" model="ir.actions.act_window"><field name="name">Remote References</field>
+        <field name="res_model">gt.qbd.remote.record</field><field name="view_mode">list,form</field></record>
+    <menuitem id="references_menu" parent="config" action="references" sequence="37"/>
 </odoo>
