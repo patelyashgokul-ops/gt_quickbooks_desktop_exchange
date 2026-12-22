@@ -181,16 +181,6 @@ class Connection(models.Model):
                 'Fresh verification required.')
         self._update(dict(state='active', enabled=True))
 
-    def _check_date(self, date):
-        stamp = self.closing_date_verified_at
-        require(self.closing_date_source == 'remote' and stamp
-                and fields.Datetime.now() - timedelta(hours=1) <= stamp <= fields.Datetime.now(),
-                'Remote period status unknown or stale.')
-        require(date and all(not cutoff or date > cutoff for cutoff in
-                             (self.configured_closing_date, self.detected_closing_date))
-                and (not self.exchange_start_date or date >= self.exchange_start_date),
-                'Date outside the permitted exchange period.')
-
     def _revoke(self):
         self.env['gt.qbd.session'].sudo().search([
             ('connection_id', '=', self.id), ('revoked', '=', False)])._update({'revoked': True})

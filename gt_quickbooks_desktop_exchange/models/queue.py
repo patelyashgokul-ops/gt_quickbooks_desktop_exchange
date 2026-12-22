@@ -227,7 +227,8 @@ class Job(models.Model):
         issue = None
         if fingerprint(doc) != self.source_fingerprint:
             issue = 'source_changed'
-        elif self.mapping_revision != connection.mapping_revision:
+        elif (self.mapping_revision != connection.mapping_revision or
+              (connection.run_id and connection.run_id.state != 'completed')):
             issue = 'invalid_mapping'
         elif self.dependency_job_id and self.dependency_job_id.state != 'verified':
             issue = 'dependency_missing'
@@ -246,6 +247,8 @@ class Job(models.Model):
             self.env['gt.qbd.exception']._raise_issue(connection, 'closed_period', self)
             return False
         self.mapping_ids._validate_config()
+        for mapping in self.mapping_ids:
+            mapping._compatible()
         references = [
             dict(mapping=m.id, category=m.mapping_type, local=m[TYPES[m.mapping_type][0]].id,
                  list_id=m.remote_record_id.remote_list_id,

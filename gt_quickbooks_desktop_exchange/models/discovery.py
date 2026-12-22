@@ -6,7 +6,7 @@ from odoo import api, fields, models
 from odoo.tools import config
 
 from .. import codec
-from .foundation import PREFIX, choices, require, uid, digest
+from .foundation import Connection as BaseConnection, PREFIX, choices, require, uid, digest
 
 now = fields.Datetime.now
 OWNER = 'e6a1c1f3-f8f8-4dc0-a4fc-0df637f2fb91'
@@ -50,9 +50,7 @@ class Event(models.Model):
 
 class Connection(models.Model):
     _inherit = 'gt.qbd.connection'
-    _editable = set(
-        'name expected_company_file configured_closing_date exchange_start_date responsible_user_id notes '
-        'expected_name page_size evidence manual_date confirmed_open'.split())
+    _editable = BaseConnection._editable | set('expected_name page_size evidence manual_date confirmed_open'.split())
 
     app_owner_id = fields.Char(default=OWNER)
     _file_id = models.Constraint('UNIQUE(app_file_id)')

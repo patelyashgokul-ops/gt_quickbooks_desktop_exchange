@@ -1,7 +1,7 @@
 from odoo import http
 from odoo.http import request
 from odoo.tools import config
-from odoo.exceptions import ValidationError
+from odoo.exceptions import ValidationError, LockError
 from lxml.etree import XMLSyntaxError
 
 from . import codec
@@ -28,7 +28,7 @@ class Connector(http.Controller):
                 name, args = codec.decode(req.get_data(cache=True), soap, action or alt)
                 result = service._callback(name, args, req.remote_addr or 'unknown')
                 data = codec.encode(soap, name, result)
-        except (ValueError, XMLSyntaxError, ValidationError):
+        except (ValueError, XMLSyntaxError, ValidationError, LockError):
             return request.make_response(codec.encode(soap), headers, status=500)
         return request.make_response(data, headers)
 

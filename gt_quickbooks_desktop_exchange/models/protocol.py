@@ -41,6 +41,9 @@ class Protocol(models.Model):
             return denied
         c = self.search([('qbwc_username','=',args['strUserName'])], limit=1)
         password = args['strPassword']
+        if not password:
+            PASSWORD.hash('')
+            return denied
         if not c or not c.credential_digest or c.state not in ('active','awaiting_verification'):
             PASSWORD.hash(password)
             return denied
