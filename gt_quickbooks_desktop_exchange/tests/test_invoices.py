@@ -79,6 +79,7 @@ class TestInvoiceEdges(InvoiceSetup, ExchangeCase):
                 ('DESCRIPTION', {}, dict(name='X'*4096)),
                 ('UNIT', {}, dict(product_uom_id=self.env.ref('uom.product_uom_dozen')))]:
             with self.subTest(reason=reason):
+                header.setdefault('invoice_payment_term_id',False)
                 values=dict(name='Test line',product_id=self.product,price_unit=100,tax_ids=self.tax)
                 values.update(line)
                 move=self._create_invoice(post=True,partner_id=self.partner_a,
