@@ -45,9 +45,22 @@ class ExchangeCase(AccountTestInvoicingCommon):
         return record.with_user(user).with_context(allowed_company_ids=user.company_ids.ids)
 
     def remote(self, category='customer'):
+        details = {
+            'customer': dict(kind='CustomerRet'),
+            'item': dict(kind='ItemServiceRet', income='INCOME'),
+            'account': dict(kind='AccountRet', AccountType='AccountsReceivable'),
+            'sales_tax_item': dict(kind='ItemSalesTaxRet', TaxRate=str(self.tax_sale_a.amount)),
+            'sales_tax_code': dict(kind='SalesTaxCodeRet', IsTaxable='true'),
+        }.get(category, {})
+        self.conn._update(dict(sales_tax=True))
+        if category == 'item':
+            self.env['gt.qbd.remote.record']._insert(dict(company_id=self.a.id,
+                connection_id=self.conn.id, remote_list_id='INCOME', remote_full_name='Sales',
+                record_type='account', last_verified_at=fields.Datetime.now(),
+                details=dict(kind='AccountRet', AccountType='Income')))
         return self.env['gt.qbd.remote.record']._insert(dict(company_id=self.a.id,
             connection_id=self.conn.id, remote_list_id='LIST', remote_full_name='Fixture',
-            record_type=category, last_verified_at=fields.Datetime.now(), metadata={'inventory': False}))
+            record_type=category, details=details, last_verified_at=fields.Datetime.now(), metadata={'inventory': False}))
 
     def mapping(self, remote, partner=None):
         return self.env['gt.qbd.mapping'].create(dict(company_id=self.a.id, connection_id=self.conn.id,

@@ -1,3 +1,4 @@
+from odoo.exceptions import ValidationError
 from odoo import api, fields, models
 
 from .foundation import choices, require
@@ -114,6 +115,57 @@ class Mapping(models.Model):
         connection._lock()
         connection._update({'mapping_revision': connection.mapping_revision + 1})
 
+    def _compatible(self):
+        self.ensure_one()
+        c, r = self.connection_id, self.remote_record_id
+        info = r.details or {}
+        kind = info.get('kind')
+        local = self[TYPES[self.mapping_type][0]]
+        require(c._fresh(r.last_verified_at) and r.remote_active and kind
+                and (not r.seen_run_id or r.seen_run_id.state == 'completed'), 'STALE - Refresh this reference.')
+        require(c.remote_home_currency == 'USD' and c.company_id.currency_id.name == 'USD'
+                and info.get('CurrencyRef', 'USD') in ('USD','US Dollar','United States Dollar'),
+                'CURRENCY - Only USD is supported.')
+        require(local.exists() and ('active' not in local or local.active), 'LOCAL - Inactive local record.')
+        if self.partner_id:
+            require(kind == 'CustomerRet' and not info.get('ParentRef') and not info.get('JobStatus')
+                    and local == local.commercial_partner_id, 'CUSTOMER - Use a top-level commercial customer.')
+        elif self.product_id:
+            require(kind in ('ItemServiceRet','ItemNonInventoryRet') and info.get('income')
+                    and not (r.metadata or {}).get('inventory'), 'ITEM - Require a service or non-inventory sale.')
+            account = self.env['gt.qbd.remote.record'].search([
+                ('connection_id','=',c.id),('record_type','=','account'),
+                ('remote_list_id','=',info['income']),('remote_active','=',True)])
+            require(account and c._fresh(account.last_verified_at) and (account.details or {}).get('AccountType') == 'Income',
+                    'INCOME - Verify the item income account.')
+        elif self.account_id:
+            target = 'Bank' if self.mapping_type == 'deposit_account' else 'AccountsReceivable'
+            require(kind == 'AccountRet' and info.get('AccountType') == target and not info.get('SpecialAccountType')
+                    and (not local.currency_id or local.currency_id.name == 'USD'),
+                    'ACCOUNT - Require ordinary USD bank or receivables account.')
+        elif self.tax_id:
+            require(c.sales_tax and local.company_id == c.company_id and local.type_tax_use == 'sale'
+                    and local.amount_type == 'percent' and not local.price_include and local.amount >= 0,
+                    'TAX - Only simple exclusive percentage sales taxes.')
+            if self.mapping_type == 'tax_code':
+                require(kind == 'SalesTaxCodeRet' and info.get('IsTaxable') == ('true' if local.amount else 'false'),
+                        'TAX_CODE - Taxability differs.')
+            else:
+                try:
+                    match = float(info.get('TaxRate','')) == local.amount
+                except ValueError:
+                    match = False
+                require(kind == 'ItemSalesTaxRet' and match, 'TAX_RATE - Verify the item rate.')
+        elif self.method_id:
+            require(kind == 'PaymentMethodRet' and info.get('PaymentMethodType')
+                    and local.journal_id.company_id == c.company_id, 'METHOD - Confirm the inbound method type.')
+        elif self.term_id:
+            lines = local.line_ids
+            require(kind == 'StandardTermsRet' and len(lines) == 1 and not local.early_discount
+                    and lines.delay_type == 'days_after' and str(lines.nb_days) == info.get('StdDueDays')
+                    and not info.get('StdDiscountDays') and not info.get('DiscountPct'),
+                    'TERMS - Require matching standard days without discounts.')
+
     def action_approve(self):
         self._change('approved')
 
@@ -125,3 +177,15 @@ class Connection(models.Model):
     _inherit = 'gt.qbd.connection'
 
     mapping_revision = fields.Integer(default=0)
+
+
+    def _review_mappings(self):
+        for mapping in self.env['gt.qbd.mapping'].search([
+                ('connection_id','=',self.id), ('state','=','approved')]):
+            try:
+                mapping._validate_config()
+                mapping._compatible()
+            except ValidationError as exc:
+                mapping._update(dict(state='invalid', invalid_reason=str(exc)))
+                self._event('Mapping invalidated', str(mapping.id))
+                self._update(dict(mapping_revision=self.mapping_revision+1))
