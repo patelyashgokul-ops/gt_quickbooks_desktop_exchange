@@ -2,9 +2,10 @@ import json
 from collections import Counter
 
 from odoo import api, fields, models
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 
 from .foundation import choices, digest, require, uid
+from .references import TYPES
 
 DOCUMENTS = choices('customer_invoice customer_payment')
 TRANSITIONS = {
@@ -138,6 +139,7 @@ class Job(models.Model):
     snapshot_payload = fields.Json(groups='.', exportable=False)
     snapshot_hash = fields.Char()
     mapping_revision = fields.Integer()
+    mapping_ids = fields.Many2many('gt.qbd.mapping', check_company=True)
     dependency_job_id = fields.Many2one('gt.qbd.job', ondelete='restrict', check_company=True)
     requested_by = fields.Many2one('res.users', required=True)
     requested_at = fields.Datetime(default=fields.Datetime.now)
@@ -163,7 +165,7 @@ class Job(models.Model):
                     and row.binding_id.payment_id == row.payment_id), 'Binding mismatch.')
 
     @api.model
-    def _enqueue(self, connection, doc, batch=None, dependency=None):
+    def _enqueue(self, connection, doc, batch=None, dependency=None, mappings=None):
         connection._authorize('operator')
         connection._lock()
         doc.ensure_one()
@@ -174,6 +176,12 @@ class Job(models.Model):
             if rel:
                 rel.check_access('read')
                 require(rel.connection_id == connection, 'Connection mismatch.')
+        if mappings:
+            mappings.check_access('read')
+            require(mappings._name == 'gt.qbd.mapping' and all(
+                m.connection_id == connection and m.state == 'approved' for m in mappings
+            ), 'Only approved mappings for this company file may be used.')
+            mappings._validate_config()
         invoice = doc._name == 'account.move'
         key = digest(f'{connection.connection_uuid}:add:{doc._name}:{doc.id}')
         require(not self.search_count([('idempotency_key', '=', key)]), 'Already queued.')
@@ -184,6 +192,8 @@ class Job(models.Model):
                     mapping_revision=connection.mapping_revision, idempotency_key=key,
                     source_fingerprint=fingerprint(doc))
         vals['move_id' if invoice else 'payment_id'] = doc.id
+        if mappings:
+            vals['mapping_ids'] = [fields.Command.set(mappings.ids)]
         job = self.sudo()._insert(vals)
         job._transition('queued')
         return job.with_env(self.env)
@@ -229,9 +239,21 @@ class Job(models.Model):
             self.sudo()._transition('blocked')
             self.env['gt.qbd.exception']._raise_issue(connection, issue, self)
             return False
-        connection._check_date(doc.date)
+        try:
+            connection._check_date(doc.date)
+        except ValidationError:
+            self.sudo()._transition('blocked')
+            self.env['gt.qbd.exception']._raise_issue(connection, 'closed_period', self)
+            return False
+        self.mapping_ids._validate_config()
+        references = [
+            dict(mapping=m.id, category=m.mapping_type, local=m[TYPES[m.mapping_type][0]].id,
+                 list_id=m.remote_record_id.remote_list_id,
+                 sequence=m.remote_record_id.remote_edit_sequence)
+            for m in self.mapping_ids.sorted('id')
+        ]
         snapshot = dict(file=connection.verified_company_identity, operation=self.idempotency_key,
-                        source=self.source_fingerprint, revision=self.mapping_revision)
+                        source=self.source_fingerprint, revision=self.mapping_revision, mappings=references)
         number = self.attempt_count + 1
         checksum = digest(json.dumps(snapshot, sort_keys=True))
         require(not self.snapshot_hash or checksum == self.snapshot_hash, 'Request changed.')

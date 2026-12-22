@@ -219,3 +219,64 @@ class TestFoundation(ExchangeCase):
             for kind in ('form', 'list', 'search'):
                 self.assertTrue(model.get_view(view_type=kind)['arch'])
         self.assertTrue(self.env.ref('gt_quickbooks_desktop_exchange.root').active)
+
+    def test_mapping_snapshot(self):
+        mapping = self.mapping(self.remote())
+        mapping.action_approve()
+        job = self.env['gt.qbd.job']._enqueue(self.conn, self.invoice, mappings=mapping)
+        job._claim()
+        mapping.action_archive()
+        self.assertEqual(job.snapshot_payload['mappings'][0]['list_id'], 'LIST')
+        self.assertEqual(job.snapshot_payload['mappings'][0]['mapping'], mapping.id)
+
+    def test_mapping_changed(self):
+        job = self.enqueue()
+        self.mapping(self.remote()).action_approve()
+        self.assertFalse(job._claim())
+        self.assertEqual(job.state, 'blocked')
+
+    def test_source_changed(self):
+        job = self.enqueue()
+        # Simulate stale evidence without changing the posted test document.
+        job._update({'source_fingerprint': digest('earlier revision')})
+        self.assertFalse(job._claim())
+        self.assertEqual(job.state, 'blocked')
+
+    def test_closed_exception(self):
+        self.conn.write({'configured_closing_date': self.invoice.date})
+        job = self.enqueue()
+        self.assertFalse(job._claim())
+        issue = self.env['gt.qbd.exception'].search([('job_id', '=', job.id)])
+        self.assertEqual(issue.exception_type, 'closed_period')
+        self.assertFalse(job.attempt_ids)
+
+    def test_payment_dependency(self):
+        dep = self.enqueue()
+        payment = self.init_payment(15)
+        with self.assertRaises(ValidationError):
+            self.env['gt.qbd.job']._enqueue(self.conn, payment, dependency=dep)
+
+    def test_rejection(self):
+        job = self.enqueue()
+        job._claim()._finish('rejected', 'synthetic rejection')
+        self.assertEqual(job.state, 'failed')
+        self.assertEqual(self.batch.failed_count, 1)
+        self.assertFalse(job.binding_id)
+
+    def test_company_b_configuration(self):
+        new = self.as_user(self.env['gt.qbd.connection'], self.other).create({'name': 'B'})
+        self.assertEqual(new.company_id, self.b)
+        with self.assertRaises(AccessError):
+            self.as_user(new, self.manager).action_suspend()
+
+    def test_ordinary_creation(self):
+        for model in ('binding', 'attempt', 'remote.record', 'session', 'job'):
+            with self.assertRaises(AccessError):
+                self.as_user(self.env['gt.qbd.' + model], self.manager).create({})
+
+    def test_archive(self):
+        self.conn.action_archive()
+        self.assertFalse(self.conn.active)
+        self.assertFalse(self.conn.enabled)
+        with self.assertRaises(AccessError):
+            self.conn.unlink()
