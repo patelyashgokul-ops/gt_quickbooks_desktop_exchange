@@ -1,5 +1,5 @@
 """Single invoice per authenticated run, single mutation per message set."""
-from odoo import fields, models
+from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
 from .. import invoice_xml as xml
@@ -43,7 +43,7 @@ class Readback(models.Model):
         self._review()
         self.job_id._schedule('Candidate', self.txn)
 
-    def action_decide(self, reason, link=False):
+    def _decide(self, reason, link=False):
         self._review()
         require(isinstance(reason,str) and 10 <= len(reason.strip()) <= 500, 'Document independent evidence.')
         job = self.job_id.sudo()
@@ -53,6 +53,8 @@ class Readback(models.Model):
                     and not job._diverged() and job.snapshot_payload['file']==self.connection_id.verified_company_identity
                     and not any(r.txn and r.txn != self.txn and r.decision!='unrelated' for r in job.evidence_ids),
                     'Resolve other candidates and refresh exact transaction verification first.')
+            require(not self.details.get('ExternalGUID') or guid(self.details['ExternalGUID']) == guid(job.job_uuid),
+                    'Conflicting external invoice identity.')
             job._bind(self.details, existing=True)
             job._record_result(self)
         self.sudo()._update(dict(reviewed_by=self.env.uid, reason=reason, decision='linked' if link else 'unrelated'))
@@ -74,7 +76,8 @@ class Invoice(models.Model):
             self._update(dict(cleanup='review'))
             self._issue('connection_error')
         elif self.binding_id:
-            self._update(dict(verification='unavailable'))
+            self._update(dict(verification='unavailable', state='acknowledged'))
+            self.binding_id._update(dict(verification_state='acknowledged'))
             self._issue('external_record_changed')
 
     def _gate(self):
@@ -108,9 +111,7 @@ class Invoice(models.Model):
         txn = details['TxnID']
         require(txn and len(txn)<=36 and not self.binding_id and not self.env['gt.qbd.binding'].search_count([
             ('connection_id','=',self.connection_id.id), ('remote_txn_id','=',txn)]), 'Conflicting identity.')
-        if existing and self.state=='blocked':
-            self._update(dict(state='uncertain'))  # reviewed legacy transaction, no local dispatch
-        self._acknowledge(txn)
+        self._acknowledge(txn, reviewed_existing=existing)
         self.binding_id._update(dict(remote_edit_sequence=details.get('EditSequence'),
             remote_reference_number=details.get('RefNumber')))
         self._update(dict(verification='pending', accepted_total=float(details.get('original',0))))
@@ -118,10 +119,13 @@ class Invoice(models.Model):
 
     def _record_result(self, row):
         result = row.result
-        details = row.sudo().details
+        details = row.sudo().details or {}
         self._update(dict(verification=result, actual=float(details.get('original',0)),
             difference=float(details.get('originalDelta',0))))
-        if result=='verified' and not self._diverged():
+        if result=='verified' and self._diverged():
+            self._update(dict(verification='requires_review'))
+            result = 'requires_review'
+        if result=='verified':
             self.binding_id._update(dict(verification_state='verified', last_verified_at=now(),
                                          remote_edit_sequence=details['EditSequence']))
             if self.state=='acknowledged':
@@ -185,6 +189,7 @@ class Session(models.Model):
         result = 'remote_missing'
         if node is not None:
             details = dict(TxnID=scalar(node,'TxnID'))
+            check(len(details['TxnID']) <= 36)
             try:
                 details = xml.compare(node, job.snapshot_payload)
                 if kind in ('Add','Readback') and job.dispatched_at and guid(details['ExternalGUID'])!=guid(job.job_uuid):
@@ -275,6 +280,17 @@ class CandidateReview(models.TransientModel):
     details = fields.Json(related='evidence_id.details', groups=PREFIX+'manager')
     reason = fields.Text()
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        for wizard in records:
+            wizard._row()
+        return records
+
+    def write(self, vals):
+        require(set(vals) <= {'reason'}, 'Review identity is fixed.')
+        return super().write(vals)
+
     def _row(self):
         self.ensure_one()
         self.check_access('read')
@@ -283,10 +299,10 @@ class CandidateReview(models.TransientModel):
         return row
 
     def action_link(self):
-        self._row().action_decide(self.reason, link=True)
+        self._row()._decide(self.reason, link=True)
 
     def action_unrelated(self):
-        self._row().action_decide(self.reason)
+        self._row()._decide(self.reason)
 
     def action_check(self):
         self._row().action_check()

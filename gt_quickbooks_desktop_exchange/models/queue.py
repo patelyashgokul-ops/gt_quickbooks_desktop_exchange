@@ -268,16 +268,21 @@ class Job(models.Model):
             job_id=self.id, company_id=self.company_id.id, connection_id=connection.id,
             attempt_number=number, request_hash=checksum, recovery_identifier=self.job_uuid))
 
-    def _acknowledge(self, txn_id):
+    def _acknowledge(self, txn_id, *, reviewed_existing=False):
         self._lock()
-        require(self.state in ('in_flight', 'uncertain') and txn_id, 'Unexpected acknowledgement.')
+        legacy = reviewed_existing and self.financial and self.state == 'blocked' and not self.dispatched_at
+        require((legacy or self.state in ('in_flight', 'uncertain')) and txn_id, 'Unexpected acknowledgement.')
         now = fields.Datetime.now()
         binding = self.env['gt.qbd.binding']._insert(dict(
             connection_id=self.connection_id.id, company_id=self.company_id.id,
             move_id=self.move_id.id, payment_id=self.payment_id.id, document_type=self.document_type,
             local_document_uuid=self.job_uuid, source_fingerprint=self.source_fingerprint,
             remote_txn_id=txn_id, acknowledged_at=now))
-        self._transition('acknowledged', binding_id=binding.id, acknowledged_at=now)
+        if legacy:
+            # A verified pre-cutover identity has no local dispatch or uncertain attempt.
+            self._update(dict(state='acknowledged', binding_id=binding.id, acknowledged_at=now))
+        else:
+            self._transition('acknowledged', binding_id=binding.id, acknowledged_at=now)
 
 
 class Attempt(models.Model):
@@ -361,9 +366,9 @@ class ExceptionRecord(models.Model):
             exception_type=category, responsible_user_id=connection.responsible_user_id.id,
             job_id=job.id if job else False))
         owner = issue.responsible_user_id
-        if (job and job.financial and owner and owner.active and
-                job.move_id.with_user(owner).has_access('read') and
-                issue.with_user(owner).has_access('read')):
+        if (job and job.financial and owner and owner.active and job.company_id in owner.company_ids and
+                job.move_id.with_context({}, allowed_company_ids=[job.company_id.id]).with_user(owner).has_access('read') and
+                issue.with_context({}, allowed_company_ids=[job.company_id.id]).with_user(owner).has_access('read')):
             activity = job.move_id.sudo().activity_schedule('mail.mail_activity_data_todo',
                 user_id=owner.id, summary='QuickBooks review - '+category.replace('_',' '))
             issue._update(dict(activity_id=activity.id))

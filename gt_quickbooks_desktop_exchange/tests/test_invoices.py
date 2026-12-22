@@ -240,13 +240,13 @@ class TestInvoices(ExchangeCase, HttpCase):
                 remote_edit_sequence='1',last_verified_at=now(),details=dict(details,projection=3)))
         self.env['gt.qbd.mapping'].create(dict(company_id=c.company_id.id,connection_id=c.id,
             mapping_type='item',product_id=item.id,remote_record_id=ref.id)).action_approve()
-        exempt = self._prepare_invoice_line(product_id=item,price_unit=400,tax_ids=[])
+        exempt = self._prepare_invoice_line(name='Exempt',product_id=item,price_unit=400,tax_ids=[])
         mixed = self._create_invoice(partner_id=self.partner_a, post=True, invoice_payment_term_id=False,
-            invoice_line_ids=[exempt,self._prepare_invoice_line(product_id=self.product,price_unit=600,tax_ids=self.tax)])
+            invoice_line_ids=[exempt,self._prepare_invoice_line(name='Taxable',product_id=self.product,price_unit=600,tax_ids=self.tax)])
         self.assertEqual(self.inspect(mixed)['original'],'1048.00')
         self.maps['customer'].remote_record_id._update(dict(details=dict(kind='CustomerRet',projection=3,SalesTaxCodeRef='NON')))
         only = self._create_invoice(partner_id=self.partner_a, post=True, invoice_payment_term_id=False,
-            invoice_line_ids=[self._prepare_invoice_line(product_id=item,price_unit=1000,tax_ids=[])])
+            invoice_line_ids=[self._prepare_invoice_line(name='Exempt',product_id=item,price_unit=1000,tax_ids=[])])
         self.assertEqual(self.inspect(only)['original'],'1000.00')
 
     def test_change_after_queue(self):
@@ -305,14 +305,14 @@ class TestInvoices(ExchangeCase, HttpCase):
         self.env.invalidate_all()
         row = self.job.evidence_ids
         with self.assertRaises(ValidationError):
-            row.action_decide('Check register matched', link=True)
+            row._decide('Check register matched', link=True)
         row.action_check()
         self.ticket=self.call('authenticate',strUserName=self.conn.qbwc_username,strPassword=self.password)[0].text
         for body in (HOST,company(self.conn),PREFS,self.returned()):
             self.assertGreater(self.receive(response(self.send(),body)),0)
         self.env.invalidate_all()
         verified=self.job.evidence_ids.filtered(lambda r:r.stage=='Candidate')
-        verified.action_decide('Independent register evidence 001', link=True)
+        verified._decide('Independent register evidence 001', link=True)
         self.assertEqual(self.job.binding_id.remote_txn_id,'TX')
         self.assertFalse(self.job.exact_request)
         self.assertFalse(self.job._payment_identity())  # existing conflict still needs resolution
