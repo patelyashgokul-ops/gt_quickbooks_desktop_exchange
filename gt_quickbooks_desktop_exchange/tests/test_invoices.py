@@ -14,11 +14,11 @@ from .common import ExchangeCase
 from .test_protocol import HOST, PREFS, CAPS, company, envelope, response
 
 
-@tagged('post_install','-at_install')
-class TestInvoices(ExchangeCase, HttpCase):
+class InvoiceSetup:
     def setUp(self):
         super().setUp()
-        self.env['ir.config_parameter'].set_str('gt_qbd.origin',self.base_url())
+        if isinstance(self,HttpCase):
+            self.env['ir.config_parameter'].set_str('gt_qbd.origin',self.base_url())
         c = self.conn
         c._update(dict(expected_name='Synthetic', remote_company_name='Synthetic',
             verified_company_identity=digest(codec.guid(c.app_file_id)), last_refresh=now(),
@@ -64,6 +64,53 @@ class TestInvoices(ExchangeCase, HttpCase):
         result = (selection or self.doc).action_qbd_preflight()
         return self.env['gt.qbd.preflight'].browse(result['res_id'])
 
+
+@tagged('post_install','-at_install')
+class TestInvoiceEdges(InvoiceSetup, ExchangeCase):
+    def test_edge_documents(self):
+        from odoo import Command
+        term=self.env['account.payment.term'].create(dict(name='Two installments',line_ids=[
+            Command.create(dict(value='percent',value_amount=50,nb_days=days)) for days in (10,20)]))
+        euro=self.env.ref('base.EUR')
+        euro.active=True
+        for reason, header, line in [
+                ('USD', dict(currency_id=euro), {}),
+                ('AR', dict(invoice_payment_term_id=term), {}),
+                ('DESCRIPTION', {}, dict(name='X'*4096)),
+                ('UNIT', {}, dict(product_uom_id=self.env.ref('uom.product_uom_dozen')))]:
+            with self.subTest(reason=reason):
+                values=dict(name='Test line',product_id=self.product,price_unit=100,tax_ids=self.tax)
+                values.update(line)
+                move=self._create_invoice(post=True,partner_id=self.partner_a,
+                    invoice_line_ids=[self._prepare_invoice_line(**values)],**header)
+                with self.assertRaisesRegex(ValidationError,reason):
+                    self.inspect(move)
+        self.assertEqual(self.doc.line_ids.filtered(lambda l:l.display_type=='payment_term').balance,1080)
+        other=self.env['gt.qbd.connection'].create(dict(name='Other company',company_id=self.b.id))
+        with self.assertRaises(ValidationError):
+            preflight.inspect(other,self.doc,{})
+        move=self._create_invoice(post=True,partner_id=self.partner_a,
+            invoice_date=self.doc.date-timedelta(days=1),date=self.doc.date,
+            invoice_line_ids=[self._prepare_invoice_line(name='Mismatch',product_id=self.product,
+                price_unit=100,tax_ids=self.tax)])
+        self.assertNotEqual(move.invoice_date,move.date)
+        with self.assertRaisesRegex(ValidationError,'DATES'):
+            self.inspect(move)
+
+    def test_replay_prohibited(self):
+        with patch.object(invoices,'DEVICE_VERIFIED',True):
+            self.wizard().action_queue()
+        job=self.doc.qbd_jobs
+        self.conn._update(dict(configured_closing_date=self.doc.date))
+        self.assertFalse(job._gate())
+        self.doc.button_draft()
+        self.assertFalse(job._gate())
+        self.assertFalse(job.attempt_ids)
+        self.assertFalse(job.exact_request)
+
+
+@tagged('post_install','-at_install')
+class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
     def test_posted(self):
         data = self.inspect()
         self.assertEqual((data['Subtotal'],data['SalesTaxTotal'],data['original']),('1000.00','80.00','1080.00'))

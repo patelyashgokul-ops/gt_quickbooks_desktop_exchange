@@ -156,5 +156,21 @@ for stage in ('Reference','CustomerDate','Add','Readback','Candidate'):
     rq = codec.parse(data,True)[0][0]
     validate_members(rq,definition)
     assert 'TotalAmount' not in data
+    if stage == 'Add':
+        assert len(rq.findall('InvoiceAdd/InvoiceLineAdd')) == 2
+        assert not rq.findall('.//Amount')
+        assert 'Part &amp; labor' in data
+for forbidden in ('InvoiceMod', 'InvoiceDel','ReceivePaymentAdd','Other'):
+    try:
+        invoice_xml.request(forbidden,'1',sample,str(uuid4()),'a'*23)
+    except ValueError:
+        continue
+    raise AssertionError(forbidden)
+for token in ('a'*24,'a'*22,'a:'+'1'*21,'a/'+'1'*21,'a\\'+'1'*21,str(uuid4())):
+    try:
+        invoice_xml.request('Add','1',sample,str(uuid4()),token)
+    except ValueError:
+        continue
+    raise AssertionError('Unsafe recovery identifier')
 print('Five US 13.0 invoice requests and response field sets checked against OSR')
 
