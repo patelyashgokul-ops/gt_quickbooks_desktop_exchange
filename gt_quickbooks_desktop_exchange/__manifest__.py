@@ -9,9 +9,10 @@
     "price": 219.00,
     "currency": "USD",
     "depends": ["account", "mail"],
-    "data": ["security/groups.xml", "security/ir.model.access.csv", "security/rules.xml",
+    "data": ["security/groups.xml", "security/ir.access.csv",
              "views/exchange.xml"],
     "application": True,
     "installable": True,
     "auto_install": False,
 }
+

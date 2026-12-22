@@ -1,0 +1,21 @@
+id,name,model_id,group_id/id,operation,domain
+scope_connection,Company connection,gt.qbd.connection,,crud,"[('company_id','in',company_ids)]"
+read_connection,Read connection,gt.qbd.connection,group_qbd_viewer,r,
+manage_connection,Manage connection,gt.qbd.connection,group_qbd_manager,cru,
+scope_mapping,Company mapping,gt.qbd.mapping,,crud,"[('company_id','in',company_ids)]"
+read_mapping,Read mapping,gt.qbd.mapping,group_qbd_viewer,r,
+manage_mapping,Manage mapping,gt.qbd.mapping,group_qbd_manager,cru,
+scope_remote_record,Company remote.record,gt.qbd.remote.record,,crud,"[('company_id','in',company_ids)]"
+read_remote_record,Read remote.record,gt.qbd.remote.record,group_qbd_viewer,r,
+scope_job,Company job,gt.qbd.job,,crud,"[('company_id','in',company_ids)]"
+read_job,Read job,gt.qbd.job,group_qbd_viewer,r,
+scope_batch,Company batch,gt.qbd.batch,,crud,"[('company_id','in',company_ids)]"
+read_batch,Read batch,gt.qbd.batch,group_qbd_viewer,r,
+scope_attempt,Company attempt,gt.qbd.attempt,,crud,"[('company_id','in',company_ids)]"
+read_attempt,Read attempt,gt.qbd.attempt,group_qbd_viewer,r,
+scope_binding,Company binding,gt.qbd.binding,,crud,"[('company_id','in',company_ids)]"
+read_binding,Read binding,gt.qbd.binding,group_qbd_viewer,r,
+scope_exception,Company exception,gt.qbd.exception,,crud,"[('company_id','in',company_ids)]"
+read_exception,Read exception,gt.qbd.exception,group_qbd_viewer,r,
+manage_exception,Manage exception,gt.qbd.exception,group_qbd_manager,ru,
+scope_session,Company session,gt.qbd.session,,crud,"[('company_id','in',company_ids)]"
