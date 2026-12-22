@@ -43,9 +43,8 @@ class TestConcurrency(TransactionCase):
     def race(self, claim):
         gate = Barrier(2, timeout=15)
 
-        def compete(_):
-            with self.registry.cursor() as cr:
-                env = api.Environment(cr, SUPERUSER_ID, {'allowed_company_ids': [self.company]})
+        def compete(env):
+            with env.cr as cr:
                 cr.execute('SELECT pg_backend_pid()')
                 pid, = cr.fetchone()
                 gate.wait()
@@ -61,8 +60,12 @@ class TestConcurrency(TransactionCase):
                 gate.wait()
                 return pid, outcome
 
+        # The module loader holds Registry._lock on the test runner thread.
+        # Initialize both transactions there before transferring each to one worker.
+        workers = [api.Environment(self.registry.cursor(), SUPERUSER_ID,
+                                   {'allowed_company_ids': [self.company]}) for _ in range(2)]
         with ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(compete, range(2)))
+            results = list(pool.map(compete, workers))
         self.assertNotEqual(results[0][0], results[1][0])
         self.assertCountEqual([ok for _, ok in results], [True, False])
         with self.registry.cursor() as cr:
