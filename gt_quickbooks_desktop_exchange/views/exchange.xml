@@ -21,6 +21,7 @@
             <header>
                 <button name="action_rotate" type="object" string="Rotate password" invisible="state == 'archived'" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" confirm="Replace the password and revoke all sessions?"/>
                 <button name="action_suspend" type="object" string="Suspend" invisible="state in ['archived','suspended']" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/>
+                <button name="action_archive" type="object" string="Archive" confirm="Permanently freeze this connection and revoke its sessions?" invisible="state == 'archived'" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/>
                 <field name="state" widget="statusbar" readonly="1"/>
             </header>
             <sheet><group><group>
@@ -85,6 +86,7 @@
             <form delete="0" duplicate="0">
             <header>
                 <button name="action_approve" type="object" string="Approve" invisible="state != 'draft'" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/>
+                <button name="action_archive" type="object" string="Archive" confirm="Archive this mapping and invalidate pending validations?" invisible="state == 'archived'" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/>
                 <field name="state" widget="statusbar" readonly="1"/>
             </header>
             <sheet><group><group>

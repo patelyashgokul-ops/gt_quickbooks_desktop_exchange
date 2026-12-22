@@ -47,4 +47,5 @@ Persist actual immutable request evidence and commit a claim before sending anyt
 
 On this workstation run `pwsh -File .test/qbd_run.ps1` from the Odoo project root. The launcher uses the existing configuration, a unique fresh database, no demo data, an install, an upgrade and selected upstream regressions. The PostgreSQL role needs database creation permission. Logs and static validation live in the project-root .test directory. The launcher retains the disposable database. Never target business data.
 
-Odoo discovers tests under tests/. The committed concurrency fixtures require a database starting gtqbd_p1_ with QBD_DISPOSABLE set to its exact name. Each race uses two backend processes and synchronized worker threads. Synthetic posted invoices exist only in disposable tests. Test helpers simulate discovery and responses without contacting QuickBooks.
+Odoo discovers tests under tests/. The committed concurrency fixtures require a database starting ``gtqbd_p1_`` with QBD_DISPOSABLE set to its exact name. Each race uses two backend processes and synchronized worker threads. Synthetic posted invoices exist only in disposable tests. Test helpers simulate discovery and responses without contacting QuickBooks.
+

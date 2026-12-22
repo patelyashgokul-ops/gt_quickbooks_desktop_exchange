@@ -1,13 +1,20 @@
 <odoo>
+    <record id="privilege_qbd" model="res.groups.privilege">
+        <field name="name">QuickBooks Exchange</field>
+        <field name="category_id" ref="base.module_category_accounting"/>
+    </record>
     <record id="group_qbd_viewer" model="res.groups">
+        <field name="privilege_id" ref="privilege_qbd"/>
         <field name="name">QuickBooks Viewer</field>
         <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
     </record>
     <record id="group_qbd_operator" model="res.groups">
+        <field name="privilege_id" ref="privilege_qbd"/>
         <field name="name">QuickBooks Operator</field>
         <field name="implied_ids" eval="[(4, ref('group_qbd_viewer'))]"/>
     </record>
     <record id="group_qbd_manager" model="res.groups">
+        <field name="privilege_id" ref="privilege_qbd"/>
         <field name="name">QuickBooks Manager</field>
         <field name="implied_ids" eval="[(4, ref('group_qbd_operator'))]"/>
     </record>
