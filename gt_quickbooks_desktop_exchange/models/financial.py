@@ -260,3 +260,43 @@ class Session(models.Model):
         self._advance(stage)
         return progress
 
+
+
+class CandidateReview(models.TransientModel):
+    _name = 'gt.qbd.review'
+    _description = 'Existing Desktop invoice investigation'
+
+    evidence_id = fields.Many2one('gt.qbd.readback', required=True)
+    move_id = fields.Many2one(related='evidence_id.job_id.move_id')
+    partner_id = fields.Many2one(related='move_id.partner_id')
+    invoice_date = fields.Date(related='move_id.invoice_date')
+    txn = fields.Char(related='evidence_id.txn')
+    comparison = fields.Text(related='evidence_id.comparison')
+    details = fields.Json(related='evidence_id.details', groups=PREFIX+'manager')
+    reason = fields.Text()
+
+    def _row(self):
+        self.ensure_one()
+        self.check_access('read')
+        row = self.evidence_id
+        row._review()
+        return row
+
+    def action_link(self):
+        self._row().action_decide(self.reason, link=True)
+
+    def action_unrelated(self):
+        self._row().action_decide(self.reason)
+
+    def action_check(self):
+        self._row().action_check()
+
+
+class ReviewAction(models.Model):
+    _inherit = 'gt.qbd.readback'
+
+    def action_review(self):
+        self._review()
+        return dict(type='ir.actions.act_window', res_model='gt.qbd.review', target='new',
+                    name='Review existing invoice', view_mode='form', context={'default_evidence_id':self.id})
+

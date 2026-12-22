@@ -52,6 +52,12 @@
 
             
             <notebook>
+              <page string="Invoice permissions">
+                <p>Live dispatch is locked pending Desktop qualification. Payments are unavailable.</p>
+                <group><field name="discovery_ready"/><field name="invoice_ready"/><field name="approved_by"/><field name="approved_at"/></group>
+                <button name="action_approve_invoices" type="object" string="Approve invoice cutover" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" confirm="Confirm the exchange start date, existing invoice review, and integrated application write permission in the verified company file."/>
+                <button name="action_disable_invoices" type="object" string="Suspend invoice writes" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/>
+              </page>
               <page string="Web Connector Setup" groups="gt_quickbooks_desktop_exchange.group_qbd_manager">
                 <p>1. Configure the HTTPS origin in System Parameters under gt_qbd.origin. Enter the exact company name and optional Windows path above. Save and rotate the password.</p>
                 <button type="object" name="action_download" string="Download Web Connector Configuration" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" />
@@ -210,7 +216,7 @@
                 <field name="document_type" readonly="1"/>
                 <field name="total_count" readonly="1"/>
                 <field name="pending_count" readonly="1"/>
-                <field name="completed_count" readonly="1"/>
+                <field name="completed_count" readonly="1"/><field name="control"/>
                 <field name="blocked_count" readonly="1"/>
                 <field name="failed_count" readonly="1"/>
                 <field name="uncertain_count" readonly="1"/>
@@ -287,6 +293,17 @@
                 <field name="verified_at" readonly="1"/>
                 <field name="binding_id" readonly="1"/>
             </group></group>
+                <group string="Invoice reconciliation" invisible="not financial">
+                  <field name="currency_id" invisible="1"/><field name="remote_txn"/>
+                  <field name="verification" widget="badge"/><field name="divergent"/>
+                  <field name="expected"/><field name="actual"/><field name="difference"/>
+                  <field name="cleanup"/>
+                  <button type="object" name="action_readback" string="Verify by TxnID" invisible="not binding_id" groups="gt_quickbooks_desktop_exchange.group_qbd_operator"/>
+                  <button type="object" name="action_scan" string="Find existing invoices" invisible="state not in ['blocked','uncertain']" groups="gt_quickbooks_desktop_exchange.group_qbd_operator"/>
+                </group>
+                <field name="evidence_ids" readonly="1" invisible="not financial">
+                  <list><field name="create_date"/><field name="stage"/><field name="txn"/><field name="result" widget="badge"/><field name="comparison" string="Expected / returned"/></list>
+                </field>
                 <field name="attempt_ids" readonly="1"/>
             </sheet></form>
         </field>

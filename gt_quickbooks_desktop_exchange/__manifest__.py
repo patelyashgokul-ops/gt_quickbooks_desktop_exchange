@@ -17,7 +17,7 @@ Invoice preflight and verification. Live financial dispatch is disabled.
     "currency": "USD",
     "depends": ["account", "mail"],
     "data": ["security/groups.xml", "security/ir.access.csv",
-             "views/exchange.xml"],
+             "views/exchange.xml", "views/invoices.xml"],
     "application": True,
     "installable": True,
     "auto_install": False,
