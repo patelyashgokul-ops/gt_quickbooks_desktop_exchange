@@ -91,6 +91,8 @@ class TestConcurrency(TransactionCase):
 
     def test_invoice_send_race(self):
         from unittest.mock import patch
+        from odoo.tests.common import new_test_user
+        from ..models.foundation import PREFIX
         from ..models import invoices
         from .test_protocol import CAPS, HOST, PREFS, company, response, row
 
@@ -110,6 +112,8 @@ class TestConcurrency(TransactionCase):
             co=env['res.company'].create(dict(name='Invoice race '+uid(),country_id=env.ref('base.us').id))
             env['account.chart.template'].try_loading('generic_coa',co)
             env=env(context={'allowed_company_ids':[co.id]})
+            owner=new_test_user(env,login='invoice_race_'+uid(),groups=PREFIX+'manager',
+                                company_id=co.id,company_ids=[Command.set(co.ids)])
             customer=env['res.partner'].create(dict(name='Distributor'))
             product=env['product.product'].create(dict(name='Sales service',type='service'))
             move=env['account.move'].create(dict(move_type='out_invoice',partner_id=customer.id,
@@ -118,7 +122,7 @@ class TestConcurrency(TransactionCase):
                                         tax_ids=[Command.clear()]))]))
             move.action_post()
             c=env['gt.qbd.connection'].create(dict(name='Invoice dispatch',expected_name='Synthetic',
-                responsible_user_id=env.uid,exchange_start_date=move.date))
+                responsible_user_id=owner.id,exchange_start_date=move.date))
             auth=dict(strUserName=c.qbwc_username,strPassword=c.action_rotate()['params']['message'])
             for start in (c.action_verify,c.action_refresh):
                 start()
@@ -144,7 +148,7 @@ class TestConcurrency(TransactionCase):
                 ref=env['gt.qbd.remote.record'].search([('connection_id','=',c.id),('remote_list_id','=',key)])
                 env['gt.qbd.mapping'].create(dict(connection_id=c.id,mapping_type=kind,
                     remote_record_id=ref.id,**{field:local.id})).action_approve()
-            c.action_approve_invoices()
+            c.with_user(owner).action_approve_invoices()
             wizard=env['gt.qbd.preflight'].browse(move.action_qbd_preflight()['res_id'])
             self.assertEqual(wizard.eligible,1,wizard.report)
             wizard.action_queue()
