@@ -180,6 +180,7 @@ class Connection(models.Model):
         if c.run_id.state == 'running' and not c._live():
             c._interrupt('Session expired')
         require(c.run_id.state not in ('queued','running'), 'Work already queued.')
+        c.run_id.flush_recordset(["state"])
         c._revoke()
         run = self.env['gt.qbd.run'].sudo()._insert(dict(connection_id=c.id, company_id=c.company_id.id,
                                                        scope=scope, requested_by=self.env.uid))

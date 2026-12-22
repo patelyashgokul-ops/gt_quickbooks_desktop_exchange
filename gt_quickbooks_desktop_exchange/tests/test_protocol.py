@@ -311,8 +311,10 @@ class TestProtocol(ExchangeCase):
         self.assertEqual(root.findtext('AppURL'),'https://connector.example.com'+xml.PATH)
 
     def test_evidence(self):
+        self.c.action_suspend()
         self.c.write(dict(evidence='Review 17',confirmed_open=True))
         self.c.action_attest()
+        self.c.action_verify()
         self.begin()
         self.step(HOST)
         self.step(company(self.c))
