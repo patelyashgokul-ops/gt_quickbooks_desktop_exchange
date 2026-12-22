@@ -20,14 +20,19 @@ The development target remains US Enterprise 24.0, USD, QBWC 2.x and qbXML 13.0.
 
 ## Changed files
 
-Added invoice_xml.py, models/preflight.py, models/invoices.py, models/financial.py, views/invoices.xml, tests/test_invoices.py, INVOICES.md, P3_TESTS.md and this report. Updated __manifest__.py, codec.py, controllers.py, models/__init__.py, models/discovery.py, models/protocol.py, models/queue.py, models/references.py, security/ir.access.csv, views/exchange.xml, tests/__init__.py, tests/check_contract.py, ACCEPTANCE.md, README.md and PROTOCOL.md.
+Added invoice_xml.py, models/preflight.py, models/invoices.py, models/financial.py, views/invoices.xml, tests/test_invoices.py, INVOICES.md, P3_TESTS.md and this report. Updated __manifest__.py, codec.py, controllers.py, models/__init__.py, models/discovery.py, models/protocol.py, models/queue.py, models/references.py, security/ir.access.csv, views/exchange.xml, tests/__init__.py, tests/test_concurrency.py, tests/check_contract.py, ACCEPTANCE.md, README.md and PROTOCOL.md.
 
 ## Execution evidence
+
+**114 distinct Odoo tests passed, 0 failed, 0 errors and 0 skipped** across the final 113-method suite and one additional dispatch race. Nine required live scenarios were not run. All protocol replies in automated tests were synthetic.
 
 The [acceptance register](ACCEPTANCE.md) covers AC-01–45. [Scenario traceability](P3_TESTS.md) maps P3-T01–130 to local methods and narrower checks. These references are not a count of separately executed tests.
 
 | Project .test log | Result |
 |---|---|
+| p3suite.log | 113 passed in 166.04 seconds. Includes foundation, SOAP, 10,000-customer discovery and invoice scenarios. |
+| p3race3.log | One additional test passed. Two PostgreSQL workers competed for the same verified session's Add. Only one attempt and request were recorded. Closing the session left the job uncertain. |
+| p3clean.log | Fresh installation succeeded including security, both view files and cron. Only an optional markdown2 warning. |
 | p3base.log | Original installation run reported 0 failures and 1 error in 80 tests. Windows aborted the HTTP negative-routing response. The controller now drains the bounded body before rejecting the routing argument. |
 | p3migration.log, p3views.log | Upgraded disposable copies of the actual 20.0.2.0.0 schema to 20.0.3.0.0. The original copy had no approved mappings. A separate copy contained one synthetic approved mapping seeded before upgrade. Compared 12 connection identities, 14 job identities and states, 175 event IDs and hashes, and the seeded approval with its original local and remote IDs. No differences in these fields. |
 | p3verified.log | 106 tests, 0 failures, 0 errors including the earlier HTTP test, concurrency and discovery. |
@@ -35,9 +40,9 @@ The [acceptance register](ACCEPTANCE.md) covers AC-01–45. [Scenario traceabili
 | p3validate.py, tests/check_contract.py | Python, XML, manifest and company rules passed. WSDL, 22 discovery variants, five invoice variants, recovery ID negatives and prohibited operation checks passed against downloaded OSR definitions and local subset rules. |
 | Device scenarios A–I | 9 NOT RUN. No ledger, inventory, COGS or genuine remote posting evidence. |
 
-Intermediate failures are retained. p3target exposed the signed sales tax base. p3retry used an outdated database schema. p3full and p3expanded exposed activity access context, missing comparison data and incomplete descriptions in fixtures. p3check exposed duplicate test tax names and candidate freshness. p3edges needed an explicit absence of default terms. p3final stopped during asset generation without a result. Subsequent runs supersede these logs.
+Intermediate failures are retained. p3target exposed the signed sales tax base. p3retry used an outdated database schema. p3full and p3expanded exposed activity access context, missing comparison data and incomplete descriptions in fixtures. p3check exposed duplicate test tax names and candidate freshness. p3edges needed an explicit absence of default terms. p3final stopped during asset generation without a result. The first dispatch race used an inactive system approver and was correctly blocked. The corrected test uses an active manager and disables signup mail. Subsequent runs supersede these logs.
 
-PowerShell reproduction from the project root follows. Use newly generated disposable names for installations and retain each name for its own upgrades. Set the environment variable only for disposable tests because the concurrency harness commits synthetic fixtures. The baseline used the Phase 2 source. The migration also used a PostgreSQL template copy of the earlier disposable database.
+PowerShell execution record from the project root follows. For reproduction replace the recorded database names with new disposable copies. Retain each name only for its own upgrades. The concurrency harness commits synthetic fixtures. The baseline used the Phase 2 source. The migration also used a PostgreSQL template copy of the earlier disposable database. The additional race is now included when running the entire suite.
 
 ```powershell
 $m='gt_quickbooks_desktop_exchange'
@@ -58,6 +63,7 @@ $argsQbd[4]=$env:QBD_DISPOSABLE
 $argsQbd[-1]='--http-port=18166'
 .venv/Scripts/python @argsQbd -u $m --no-http --logfile=.test/p3migration.log
 .venv/Scripts/python @argsQbd "--test-tags=/${m}:TestInvoiceEdges" --logfile=.test/p3edges2.log
+.venv/Scripts/python @argsQbd "--test-tags=/${m}:TestConcurrency.test_invoice_send_race" --logfile=.test/p3race3.log
 $env:QBD_DISPOSABLE='gtqbd_p1_'+[guid]::NewGuid().ToString('N')
 $argsQbd[4]=$env:QBD_DISPOSABLE
 $argsQbd[-1]='--http-port=18167'
@@ -70,4 +76,4 @@ $argsQbd[-1]='--http-port=18167'
 
 Local tests exercise the core of P3-01–12. Release approval remains withheld. Status handling, numeric limits, customer pricing, tax defaults, exact recovery echoes and readback completeness require validation with the licensed SDK and Desktop. OSR structural checks are narrower than SDK schema validation. Device permission setup needs confirmation. Tax groups, UOM conversions, non-ASCII descriptions, compound taxes, installments and global discounts are blocked. There is no general status-only SDK recovery or automatic replay. A failed cleanup remains a review item. Candidate decisions require accounting evidence. No general requeue of blocked snapshots is offered.
 
-Concurrency evidence covers the shared queue, claim and session lock paths. A simultaneous race on the actual InvoiceAdd transport remains untested. Several acceptance scenarios have indirect coverage as noted in the matrix. Browser-level workflow verification, dense batch performance, independent ledger checks and external deployment safeguards remain open. These limitations preclude a full Phase 3 completion claim.
+Concurrency evidence covers the shared queue, claim and session locks and simultaneous simulated Add callbacks. Several acceptance scenarios have indirect coverage as noted in the matrix. Browser-level workflow verification, dense batch performance, independent ledger checks and external deployment safeguards remain open. These limitations preclude a full Phase 3 completion claim.
