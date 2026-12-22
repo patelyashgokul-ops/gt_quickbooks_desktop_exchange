@@ -32,6 +32,13 @@ class Connector(http.Controller):
             return request.make_response(codec.encode(soap), headers, status=500)
         return request.make_response(data, headers)
 
+    @http.route(codec.PATH+'/support', type='http', auth='public', methods=['GET'], save_session=False)
+    def support(self, **params):
+        return request.make_response(
+            'Golok Technology QuickBooks Desktop Exchange. Support: patelyash.gokul@gmail.com. '
+            'Do not send passwords, tickets or company files.',
+            [('Content-Type','text/plain; charset=utf-8')])
+
     @http.route(codec.PATH+'/<int:connection>/configuration.qwc', type='http',
                 auth='user', methods=['GET'])
     def download(self, connection, **params):

@@ -151,6 +151,8 @@ class Connection(models.Model):
 
     def action_rotate(self):
         result = super().action_rotate()
+        if self.app_owner_id != OWNER and not self.verified_company_identity and not self.last_verified_at:
+            self._update(dict(app_owner_id=OWNER))
         self._interrupt('Credentials changed')
         self._update(dict(generation=self.generation+1, pending_review=False))
         self._event('Credentials changed')
@@ -217,14 +219,11 @@ class Connection(models.Model):
         self._authorize()
         self._lock()
         require(self.active and self.sudo().credential_digest, 'Generate credentials first.')
-        if self.app_owner_id != OWNER:
-            require(not self.verified_company_identity and not self.last_verified_at,
-                    'Legacy identity requires controlled migration.')
-            self._update(dict(app_owner_id=OWNER))
+        require(self.app_owner_id == OWNER, 'Rotate credentials before enrollment or migrate the legacy identity.')
         root = X.Element('QBWCXML')
         for key, value in dict(AppName='Golok '+self.name+' '+self.app_file_id[:8], AppID='',
             AppURL=self._connector_origin()+codec.PATH, AppDescription='Read-only QuickBooks Desktop discovery',
-            AppSupport=self._connector_origin()+'/odoo', UserName=self.qbwc_username,
+            AppSupport=self._connector_origin()+codec.PATH+'/support', UserName=self.qbwc_username,
             OwnerID=codec.guid(self.app_owner_id), FileID=codec.guid(self.app_file_id),
             QBType='QBFS', AuthFlags='0x8').items():
             X.SubElement(root, key).text = value

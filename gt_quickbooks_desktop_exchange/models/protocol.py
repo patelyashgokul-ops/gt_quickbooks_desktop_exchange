@@ -44,11 +44,14 @@ class Protocol(models.Model):
         if not password:
             PASSWORD.hash('')
             return denied
+        if c:
+            c = c.with_company(c.company_id)
+            c._lock()
+        if not self.env['gt.qbd.limit']._allowed('user:'+args['strUserName']):
+            return denied
         if not c or not c.credential_digest or c.state not in ('active','awaiting_verification'):
             PASSWORD.hash(password)
             return denied
-        c = c.with_company(c.company_id)
-        c._lock()
         if not c._authenticated(password):
             c._update(dict(last_error='Authentication failed'))
             c._event('Authentication failed')
@@ -153,6 +156,7 @@ class Session(models.Model):
     def _send(self, args):
         c, run = self.connection_id, self.run_id
         check(run.state == 'running' and not self.request_key and self.pages < 2000)
+        check(c.company_id.currency_id.name == 'USD', 'Verify USD and disable multicurrency')
         check(args['qbXMLCountry'] == 'US' and 8 <= int(args['qbXMLMajorVers']) <= 99
               and 0 <= int(args['qbXMLMinorVers']) <= 99, 'Unsupported US Enterprise release or SDK')
         path = args['strCompanyFileName']
@@ -188,6 +192,8 @@ class Session(models.Model):
             return event.progress
         kind = run.current_query
         check(run.state == 'running' and rs.tag == kind+'QueryRs' and 'statusMessage' in rs.attrib)
+        check(not (rs.text or '').strip() and set(rs.attrib) <= {
+            'statusCode','statusMessage','statusSeverity','requestID','iteratorID','iteratorRemainingCount','retCount'})
         code, severity = rs.get('statusCode'), rs.get('statusSeverity')
         check(severity != 'Warn', 'Warning requires review')
         check(severity == 'Info' and (code == '0' or (code == '1' and not len(rs) and kind in xml.MASTERS)),
@@ -270,6 +276,7 @@ class Session(models.Model):
                 iterator = xml.guid(rs.get('iteratorID',''))
                 check(not self.iterator or (iterator == self.iterator and self.remaining == left+len(rs) and len(rs)))
         else:
+            check('iteratorID' not in rs.attrib and 'iteratorRemainingCount' not in rs.attrib)
             check(len(rs) <= 2000 and int(rs.get('retCount', str(len(rs)))) == len(rs))
         rows = [xml.record(kind, e) for e in rs]
         ids = [r['remote_list_id'] for r in rows]

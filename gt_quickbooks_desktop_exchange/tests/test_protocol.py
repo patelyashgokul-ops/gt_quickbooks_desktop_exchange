@@ -1,3 +1,4 @@
+import logging
 from datetime import timedelta
 from lxml import etree as X
 
@@ -68,7 +69,21 @@ class TestTransport(HttpCase):
             return xml.parse(reply.content)[0][0][0]
 
         self.assertEqual(call('serverVersion').text,'2.0')
-        ticket = call('authenticate',strUserName=c.qbwc_username,strPassword=password)[0].text
+        seen = []
+
+        class Monitor(logging.Handler):
+            def emit(self, record):
+                seen.append(record.getMessage())
+
+        logger = logging.getLogger('odoo')
+        monitor = Monitor()
+        logger.addHandler(monitor)
+        try:
+            ticket = call('authenticate',strUserName=c.qbwc_username,strPassword=password)[0].text
+        finally:
+            logger.removeHandler(monitor)
+        self.assertFalse(any(password in line or ticket in line for line in seen))
+        self.assertTrue(seen)
         for body,progress in zip((HOST,company(c),PREFS),('33','66','100')):
             query = call('sendRequestXML',ticket=ticket,**CAPS).text
             self.assertEqual(call('receiveResponseXML',ticket=ticket,response=response(query,body),
@@ -155,6 +170,8 @@ class TestProtocol(ExchangeCase):
         self.records = {r.remote_list_id:r for r in self.env['gt.qbd.remote.record'].search([
             ('connection_id','=',self.c.id)])}
         self.assertEqual(len(self.records),8)
+        self.assertFalse(self.as_user(self.env['gt.qbd.remote.record'],self.other).search([
+            ('connection_id','=',self.c.id)]))
 
     def test_discovery(self):
         self.enroll()

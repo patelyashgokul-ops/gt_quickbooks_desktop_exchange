@@ -29,6 +29,10 @@ def parse(data, qb=False):
     check(0 < len(raw) <= (LIMIT // 2 if qb else LIMIT))
     raw.decode('utf-8-sig')
     check(b'\x00' not in raw and b'<!DOCTYPE' not in raw)
+    check(raw.count(b'<') <= 100000)
+    declaration = re.match(br'^(?:\xef\xbb\xbf)?<\?xml\s+([^?]*)\?>', raw)
+    if declaration and not qb and b'encoding' in declaration[1]:
+        check(re.search(br'''encoding\s*=\s*["']utf-8["']''', declaration[1], re.I))
     parser = X.XMLParser(resolve_entities=False, no_network=True, load_dtd=False,
                          huge_tree=False, encoding='utf-8')
     parser.feed(raw)
@@ -69,6 +73,8 @@ def decode(data, soap, action):
         if key in ('ticket', 'strUserName', 'strPassword', 'strVersion', 'qbXMLMajorVers', 'qbXMLMinorVers'):
             check(key in values)
         values.setdefault(key, '')
+        if key in ('qbXMLMajorVers', 'qbXMLMinorVers'):
+            check(re.fullmatch(r'-?[0-9]{1,9}',values[key]))
         check(len(values[key]) <= (LIMIT // 2 if key in ('response','strHCPResponse') else 1024))
     return name, values
 
@@ -162,6 +168,8 @@ def scalar(node, path, required=True):
 
 def record(kind, node):
     category = MASTERS[kind]
+    allowed = set(('ListID Name IsActive EditSequence TimeModified '+FIELDS[kind]).split())
+    check(all(e.tag in allowed for e in node) and len({e.tag for e in node}) == len(node))
     tag = node.tag
     if kind == 'Item':
         check(tag in ('Item'+t+'Ret' for t in (
@@ -183,6 +191,7 @@ def record(kind, node):
         if field.endswith('Ref'):
             path += '/FullName' if field == 'CurrencyRef' else '/ListID'
         val = scalar(node, path, False)
+        check(node.find(field) is None or val)
         if val:
             info[field] = val
     if kind == 'Item':
