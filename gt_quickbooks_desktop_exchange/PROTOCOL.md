@@ -1,5 +1,25 @@
 # Compatibility register
 
+## Invoice supplement
+
+The register below documents the discovery baseline. For Phase 3 see
+[InvoiceAdd](https://developer.intuit.com/app/developer/qbdesktop/docs/api-reference/qbdesktop/invoiceadd),
+[InvoiceQuery](https://developer.intuit.com/app/developer/qbdesktop/docs/api-reference/qbdesktop/invoicequery)
+and the [SDK guide, chapter 31](https://static.developer.intuit.com/resources/QBSDK_ProGuide.pdf#page=406).
+Dynamic pages returned a loading shell. The official SDK Onscreen Reference JSON supplied nesting, order, Desktop string limits and version constraints. Retrieve these files alongside the discovery files in project .test.
+
+```powershell
+curl.exe -fsSL --parallel 'https://static.developer.intuit.com/qbSDK-current/common/newosr/qbsdk/json/Invoice{Add,Query}{Rq,Rs}.json' -o 'p3#1#2.json'
+```
+
+Only US 13.0 is allowed for invoices. A reference search precedes customer and date search. The second query asks for 51, accepting at most 50. Any candidate blocks creation. Overflows stop the run. Add sends quantity and effective rate without Amount or an income override. References up to 11 printable ASCII characters pass through. Otherwise O plus the decimal move ID is used, retaining the original number locally. ExternalGUID is supported from version 9 and echoed in synthetic returns. It is checked on created invoices, never assumed unique or directly searchable.
+
+The job UUID, database-unique 23-character hexadecimal recovery ID and per-request correlation ID are distinct. Add requires the matching newMessageSetID and zero message-set status. Only explicit 3120 or 3140 Error without a return takes the rejection branch. A missing identity, 9001, warning or interruption cannot authorize replay. Resending the saved Add as a status probe could execute it. Read-only searches preserve uncertainty. Listing 31-4 supplies the empty cleanup request with oldMessageSetID. Only a matching zero-status reply clears local pending cleanup. No global cleanup.
+
+Odoo's HTTP retry boundary in odoo/http/retrying.py commits before returning the controller result. The same transaction persists the session claim, snapshot association, exact UTF-8 text, checksum and attempt. After commit, delivery can still fail. Timeout handling runs on authentication, interruption and scheduled checks. Changes between checking preferences, searching and executing Add remain possible.
+
+The numeric limits are conservative application restrictions. OSR checks cannot establish executable SDK acceptance, Desktop rounding, permission prompts, GUID uniqueness, cleanup echoes or ledger postings. Keep the release interlock closed.
+
 Target for device validation is Windows QBWC 2.x with Enterprise 24.0 US USD. No build or release is certified. Evidence was collected on the developer workstation on 2026-12-22. The SDK web reference is mutable. The local copies in project .test are validation inputs only.
 
 | Official source | Implemented behavior | Still requires device evidence |
@@ -22,7 +42,7 @@ curl.exe -fsSL --parallel 'https://static.developer.intuit.com/qbSDK-current/com
 ../.venv/Scripts/python ../custom_addons/gt_quickbooks_desktop_exchange/tests/check_contract.py
 ```
 
-The OSR checks compare generated names, declared attributes, field ordering and projected names. They also compile restricted request schemas in memory from US SDK definitions, filtering fields by minimum version. For 8.0 and 13.0, test the nine initial queries and the two iterator continuations. Each of the 22 positive checks has a negative control containing an unauthorized write element. These schemas cover the generated subset. They do not replace Intuit’s full SDK Validator or genuine client testing.
+The OSR checks compare generated names, declared attributes, field ordering and projected names. They also compile restricted request schemas in memory from US SDK definitions, filtering fields by minimum version. For 8.0 and 13.0, test the nine initial queries and the two iterator continuations. Each of the 22 positive checks has a negative control containing an unauthorized write element. These schemas cover the generated subset. They do not replace Intuit's full SDK Validator or genuine client testing.
 
 ## Failure handling
 

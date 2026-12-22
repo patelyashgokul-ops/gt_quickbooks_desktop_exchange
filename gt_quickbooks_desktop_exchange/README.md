@@ -63,7 +63,7 @@ Persist actual immutable request evidence and commit a claim before sending anyt
 
 ## Testing
 
-See [the test commands and coverage map](PHASE2.md). Use disposable databases exclusively.
+See [Phase 3 tests](PHASE3.md) and [earlier coverage](PHASE2.md). Use disposable databases exclusively.
 
 Odoo discovers tests under tests/. The committed concurrency fixtures require a database starting ``gtqbd_p1_`` with QBD_DISPOSABLE set to its exact name. Each race uses two backend processes and synchronized worker threads. Synthetic posted invoices exist only in disposable tests. Test helpers simulate discovery and responses without contacting QuickBooks.
 

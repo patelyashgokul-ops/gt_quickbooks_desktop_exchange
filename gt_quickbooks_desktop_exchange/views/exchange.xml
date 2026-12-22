@@ -258,7 +258,13 @@
                 <field name="move_id"/>
                 <field name="payment_id"/>
                 <field name="attempt_count"/>
-                <field name="state"/>
+                <field name="state" widget="badge"/>
+                <field name="remote_txn" optional="show"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="expected" optional="show"/>
+                <field name="actual" optional="show"/>
+                <field name="verification" optional="show" widget="badge"/>
+                <field name="verified_at" optional="hide"/>
             </list>
         </field>
     </record>
@@ -317,6 +323,17 @@
                 <field name="company_id"/>
                 <field name="connection_id"/>
                 <field name="state"/>
+                <field name="move_id"/>
+                <field name="remote_txn"/>
+                <filter name="invoices" string="Invoice exports" domain="[('financial','=',True)]"/>
+                <separator/>
+                <filter name="waiting" string="Queued" domain="[('state','=','queued')]"/>
+                <filter name="accepted" string="Acknowledged" domain="[('state','=','acknowledged')]"/>
+                <filter name="verified" string="Verified" domain="[('verification','=','verified')]"/>
+                <filter name="uncertain" string="Uncertain" domain="[('state','=','uncertain')]"/>
+                <filter name="mismatch" string="Financial difference" domain="[('difference','!=',0)]"/>
+                <filter name="source" string="Source changed" domain="[('divergent','=',True)]"/>
+                <separator/>
                 <filter name="attention" string="Needs attention" domain="[('state','in',['draft','awaiting_verification','suspended','error','open','investigating','invalid','uncertain','blocked','failed','completed_with_exceptions'])]"/>
                 <filter name="group_company_id" string="Company" context="{'group_by':'company_id'}"/>
                 <filter name="group_connection_id" string="Connection" context="{'group_by':'connection_id'}"/>
