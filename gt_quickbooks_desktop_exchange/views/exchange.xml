@@ -132,7 +132,7 @@
         <field name="arch" type="xml">
             <form delete="0" duplicate="0">
             <header>
-                <button name="action_approve" type="object" string="Approve" invisible="state != 'draft'" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/>
+                <button name="action_approve" type="object" string="Approve" confirm="I checked both records, including accounting, tax and payment method details where applicable." invisible="state != 'draft'" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/>
                 <button name="action_archive" type="object" string="Archive" confirm="Archive this mapping and invalidate pending validations?" invisible="state == 'archived'" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/>
                 <field name="state" widget="statusbar" readonly="1"/>
             </header>
@@ -140,17 +140,18 @@
                 <field name="company_id" readonly="id"/>
                 <field name="connection_id" readonly="state != 'draft'" domain="[('company_id','=',company_id)]"/>
                 <field name="mapping_type" readonly="state != 'draft'"/>
-                <field name="remote_record_id" readonly="state != 'draft'" domain="[('connection_id','=',connection_id),('remote_active','=',True)]" options="{'no_create':True}"/>
+                <field name="remote_record_id" readonly="state != 'draft'" domain="remote_domain" options="{'no_create':True}"/>
             </group><group>
                 
+                <field name="local_domain" invisible="1"/><field name="remote_domain" invisible="1"/>
                 <field name="remote_details" readonly="1"/>
                 <field name="invalid_reason" readonly="1"/>
-                <field name="partner_id" readonly="state != 'draft'" invisible="mapping_type not in ['customer']" options="{'no_create':True}"/>
-                <field name="product_id" readonly="state != 'draft'" invisible="mapping_type not in ['item']" options="{'no_create':True}"/>
-                <field name="account_id" readonly="state != 'draft'" invisible="mapping_type not in ['receivable_account','deposit_account']" options="{'no_create':True}"/>
-                <field name="tax_id" readonly="state != 'draft'" invisible="mapping_type not in ['tax_item','tax_code']" options="{'no_create':True}"/>
-                <field name="method_id" readonly="state != 'draft'" invisible="mapping_type not in ['payment_method']" options="{'no_create':True}"/>
-                <field name="term_id" readonly="state != 'draft'" invisible="mapping_type not in ['payment_term']" options="{'no_create':True}"/>
+                <field name="partner_id" readonly="state != 'draft'" domain="local_domain" invisible="mapping_type not in ['customer']" options="{'no_create':True}"/>
+                <field name="product_id" readonly="state != 'draft'" domain="local_domain" invisible="mapping_type not in ['item']" options="{'no_create':True}"/>
+                <field name="account_id" readonly="state != 'draft'" domain="local_domain" invisible="mapping_type not in ['receivable_account','deposit_account']" options="{'no_create':True}"/>
+                <field name="tax_id" readonly="state != 'draft'" domain="local_domain" invisible="mapping_type not in ['tax_item','tax_code']" options="{'no_create':True}"/>
+                <field name="method_id" readonly="state != 'draft'" domain="local_domain" invisible="mapping_type not in ['payment_method']" options="{'no_create':True}"/>
+                <field name="term_id" readonly="state != 'draft'" domain="local_domain" invisible="mapping_type not in ['payment_term']" options="{'no_create':True}"/>
                 <field name="validated_by" readonly="1"/>
                 <field name="validated_at" readonly="1"/>
             </group></group>

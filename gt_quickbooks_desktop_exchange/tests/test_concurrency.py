@@ -50,7 +50,9 @@ class TestConcurrency(TransactionCase):
             pid, = cr.fetchone()
             gate.wait()
             try:
-                if claim:
+                if callable(claim):
+                    result = claim(env)
+                elif claim:
                     result = env['gt.qbd.job'].browse(self.job)._claim()
                 else:
                     result = env['gt.qbd.job']._enqueue(env['gt.qbd.connection'].browse(self.connection),
@@ -72,6 +74,8 @@ class TestConcurrency(TransactionCase):
         self.assertCountEqual([ok for _, ok in results], [True, False])
         with self.registry.cursor() as cr:
             env = api.Environment(cr, SUPERUSER_ID, {'allowed_company_ids': [self.company]})
+            if callable(claim):
+                return
             if claim:
                 job = env['gt.qbd.job'].browse(self.job)
                 self.assertEqual(job.state, 'in_flight')
@@ -84,3 +88,56 @@ class TestConcurrency(TransactionCase):
 
     def test_20_claim(self):
         self.race(True)
+
+
+    def test_protocol_race(self):
+        from .test_protocol import CAPS, HOST, PREFS, company, response, row
+
+        def send(env):
+            return env['gt.qbd.connection']._callback('sendRequestXML', dict(ticket=ticket, **CAPS), 'race')
+
+        def receive(env):
+            return env['gt.qbd.connection']._callback('receiveResponseXML',
+                dict(ticket=ticket, response=data, hresult='', message=''), 'race')
+
+        # Use a separate, committed company so queue cases remain independent.
+        with self.registry.cursor() as cr:
+            env = api.Environment(cr, SUPERUSER_ID, {})
+            co = env['res.company'].create(dict(name='Discovery '+uid(),currency_id=env.ref('base.USD').id))
+            c = env['gt.qbd.connection'].with_company(co).create(dict(name='Parallel', expected_name='Synthetic'))
+            pw = c.action_rotate()['params']['message']
+            auth = dict(strUserName=c.qbwc_username,strPassword=pw)
+            c.action_verify()
+            ticket = c._callback('authenticate',auth,'race')[0]
+            for body in [HOST, company(c), PREFS]:
+                data = response(send(env),body)
+                self.assertGreater(receive(env),0)
+            c.action_confirm()
+            c.action_refresh()
+            connection = c.id
+
+        def authenticate(env):
+            return env['gt.qbd.connection']._callback('authenticate',auth,uid())[0]
+
+        self.race(authenticate)
+        with self.registry.cursor() as cr:
+            env = api.Environment(cr, SUPERUSER_ID, {})
+            c = env['gt.qbd.connection'].browse(connection).with_company(co.id)
+            self.assertEqual(env['gt.qbd.session'].search_count([('run_id','=',c.run_id.id)]),1)
+            c.action_suspend()
+            c.action_verify()
+            for scope in ('verification','masters'):
+                ticket = c._callback('authenticate',auth,'race')[0]
+                for body in [HOST, company(c), PREFS]:
+                    data = response(send(env),body)
+                    self.assertGreater(receive(env),0)
+                if scope == 'verification':
+                    c.action_confirm()
+                    c.action_refresh()
+            data = response(send(env),row('Account','one','<AccountType>Income</AccountType>'))
+
+        self.race(receive)
+        with self.registry.cursor() as cr:
+            env = api.Environment(cr, SUPERUSER_ID, {})
+            self.assertGreater(receive(env),0)
+            self.assertEqual(env['gt.qbd.remote.record'].search_count([('connection_id','=',connection)]),1)

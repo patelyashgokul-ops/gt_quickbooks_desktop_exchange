@@ -346,3 +346,101 @@ class TestProtocol(ExchangeCase):
                 xml.parse(bad)
         with self.assertRaises(ValueError):
             xml.query('InvoiceAdd','key','8.0',uid(),100)
+
+
+    def test_mapping_policy(self):
+        self.enroll()
+        self.scan()
+        for kind, key, local, remote, changes in [
+            ('item','product_id',self.product_a,'Work',[dict(kind='ItemInventoryRet')]),
+            ('customer','partner_id',self.partner_a,'A',[dict(CurrencyRef='EUR'),dict(ParentRef='other')]),
+            ('tax_code','tax_id',self.tax_sale_a,'Code',[dict(IsTaxable='false')]),
+        ]:
+            record = self.records[remote]
+            original = record.details
+            vals = dict(connection_id=self.c.id, mapping_type=kind, remote_record_id=record.id, **{key:local.id})
+            draft = self.env['gt.qbd.mapping'].create(vals)
+            for change in changes:
+                record._update(dict(details=dict(original,**change)))
+                with self.assertRaises(ValidationError):
+                    draft.action_approve()
+            record._update(dict(details=original))
+            if kind == 'customer':
+                record._update(dict(last_verified_at=fields.Datetime.now()-timedelta(days=1)))
+                with self.assertRaises(ValidationError):
+                    draft.action_approve()
+                record._update(dict(last_verified_at=fields.Datetime.now(),remote_active=False))
+                with self.assertRaises(ValidationError):
+                    draft.action_approve()
+                record._update(dict(remote_active=True))
+                draft.action_approve()
+                other = self.env['gt.qbd.mapping'].create(dict(vals,partner_id=self.partner_b.id))
+                with self.assertRaises(ValidationError):
+                    other.action_approve()
+                self.assertIn(self.partner_a.id, other.local_domain[0][2])
+
+    def test_period_missing(self):
+        self.begin()
+        self.step(HOST)
+        self.step(company(self.c))
+        self.step(PREFS.replace('<ClosingDate>2020-01-01</ClosingDate>',''))
+        self.assertFalse(self.c.closing_date_source)
+        with self.assertRaises(ValidationError):
+            self.c._check_date(fields.Date.today())
+        self.c.action_confirm()
+        revision = self.c.mapping_revision
+        self.c.action_refresh()
+        self.verify()
+        self.assertGreater(self.c.mapping_revision,revision)
+
+    def test_scope(self):
+        self.enroll()
+        self.c.action_refresh()
+        self.verify()
+        self.assertFalse(self.as_user(self.c.run_id,self.other).search([('id','=',self.c.run_id.id)]))
+        with self.assertRaises(AccessError):
+            self.as_user(self.c,self.other).action_refresh()
+        self.session._update(dict(generation=-1))
+        with self.assertRaises(ValueError):
+            self.send()
+
+    def test_suspended(self):
+        self.c.action_suspend()
+        self.assertEqual(self.login(),['','nvu'])
+        self.c.action_verify()
+        self.begin()
+        self.session._update(dict(revoked=True))
+        with self.assertRaises(ValueError):
+            self.send()
+
+    def test_no_identity_replacement(self):
+        self.enroll()
+        previous = self.c.verified_company_identity
+        self.c.action_refresh()
+        self.begin()
+        self.step(HOST)
+        self.assertEqual(self.receive(response(self.send(),company(self.conn))),-1)
+        self.assertEqual(self.c.verified_company_identity,previous)
+        self.assertFalse(self.c.enabled)
+
+    def test_duplicate_marker(self):
+        from psycopg2 import IntegrityError
+        from odoo.tools import mute_logger
+        with mute_logger('odoo.sql_db'), self.assertRaises(IntegrityError), self.cr.savepoint():
+            self.c._update(dict(app_file_id=self.conn.app_file_id))
+            self.c.flush_recordset()
+
+    def test_bad_iterator(self):
+        self.enroll()
+        self.c.action_refresh()
+        self.verify()
+        self.step('',code='1')
+        self.step(row('Customer','A'),iteratorID=uid(),iteratorRemainingCount='2')
+        data = response(self.send(),row('Customer','B'),iteratorID=uid(),iteratorRemainingCount='1')
+        self.assertEqual(self.receive(data),-1)
+        self.assertEqual(self.c.run_id.created_count,1)
+
+    def test_invalid_origin(self):
+        self.env['ir.config_parameter'].set_str('gt_qbd.origin','https://host.example@attacker.example')
+        with self.assertRaises(ValidationError):
+            self.c._configuration()

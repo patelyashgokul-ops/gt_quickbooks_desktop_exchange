@@ -72,6 +72,22 @@ class Mapping(models.Model):
         '(connection_id, mapping_type, COALESCE(partner_id, product_id, account_id, tax_id, method_id, term_id)) WHERE active',
         'Archive the existing mapping first.')
 
+    local_domain = fields.Binary(compute='_candidate_domains')
+    remote_domain = fields.Binary(compute='_candidate_domains')
+
+    @api.depends('mapping_type','connection_id')
+    def _candidate_domains(self):
+        for row in self:
+            row.local_domain = row.remote_domain = [('id','=',0)]
+            if row.connection_id and row.mapping_type:
+                key, category = TYPES[row.mapping_type]
+                peers = self.search([('connection_id','=',row.connection_id.id),
+                                     ('mapping_type','=',row.mapping_type), ('id','!=',row._origin.id or 0)])
+                row.local_domain = [('id','not in',peers.mapped(key).ids)]
+                row.remote_domain = [('connection_id','=',row.connection_id.id),
+                                     ('record_type','=',category), ('remote_active','=',True),
+                                     ('id','not in',peers.remote_record_id.ids)]
+
     def _before_edit(self, vals):
         self._lock()
         require(self.state == 'draft', 'Only draft mappings can be edited.')
@@ -103,17 +119,29 @@ class Mapping(models.Model):
         vals = dict(state=state, active=state != 'archived')
         if state == 'approved':
             require(self.state == 'draft', 'Approval requires a draft.')
-            self._validate_config()
             connection = self.connection_id
             require(connection.enabled and connection._fresh(connection.last_verified_at)
                     and connection.run_id.state not in ('running','queued'), 'Verify the company and finish discovery.')
-            self._compatible()
+            result = self._validation_result()
+            require(result['status'] == 'valid', result['message'])
+            require(not self.search_count([('connection_id','=',connection.id),
+                ('remote_record_id','=',self.remote_record_id.id), ('mapping_type','=',self.mapping_type),
+                ('state','=','approved')]), 'DUPLICATE - Already mapped. Archive it before replacement.')
             connection._event('Mapping approved', str(self.id))
             vals.update(validated_at=fields.Datetime.now(), validated_by=self.env.uid)
         self._update(vals)
         connection = self.connection_id
         connection._lock()
         connection._update({'mapping_revision': connection.mapping_revision + 1})
+
+    def _validation_result(self):
+        try:
+            self._validate_config()
+            self._compatible()
+        except ValidationError as exc:
+            code, sep, message = str(exc).partition(' - ')
+            return dict(status='invalid', code=code if sep else 'REFERENCE', message=str(exc))
+        return dict(status='valid', code='OK', message='Compatible')
 
     def _compatible(self):
         self.ensure_one()
@@ -158,7 +186,10 @@ class Mapping(models.Model):
                 require(kind == 'ItemSalesTaxRet' and match, 'TAX_RATE - Verify the item rate.')
         elif self.method_id:
             require(kind == 'PaymentMethodRet' and info.get('PaymentMethodType')
-                    and local.journal_id.company_id == c.company_id, 'METHOD - Confirm the inbound method type.')
+                    and local.journal_id.company_id == c.company_id
+                    and (not local.journal_id.currency_id or local.journal_id.currency_id.name == 'USD')
+                    and ((info['PaymentMethodType'] == 'Cash' and local.journal_id.type == 'cash')
+                         or (info['PaymentMethodType'] != 'Cash' and local.journal_id.type == 'bank')), 'METHOD - Confirm the inbound method type.')
         elif self.term_id:
             lines = local.line_ids
             require(kind == 'StandardTermsRet' and len(lines) == 1 and not local.early_discount
