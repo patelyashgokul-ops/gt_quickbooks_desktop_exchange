@@ -1,0 +1,115 @@
+from odoo import api, fields, models
+
+from .foundation import choices, require
+
+TYPES = {
+    'customer': ('partner_id', 'customer'),
+    'item': ('product_id', 'item'),
+    'receivable_account': ('account_id', 'account'),
+    'deposit_account': ('account_id', 'account'),
+    'tax_item': ('tax_id', 'sales_tax_item'),
+    'tax_code': ('tax_id', 'sales_tax_code'),
+    'payment_method': ('method_id', 'payment_method'),
+    'payment_term': ('term_id', 'payment_term'),
+}
+LOCAL = {pair[0] for pair in TYPES.values()}
+
+
+class RemoteRecord(models.Model):
+    _name = 'gt.qbd.remote.record'
+    _description = 'Verified Desktop reference'
+    _inherit = 'gt.qbd.scoped'
+    _rec_name = 'remote_full_name'
+
+    record_type = fields.Selection(choices('customer item account sales_tax_item sales_tax_code payment_method payment_term'), required=True)
+    remote_list_id = fields.Char(required=True, index=True)
+    remote_full_name = fields.Char(required=True)
+    remote_edit_sequence = fields.Char()
+    remote_active = fields.Boolean(default=True)
+    last_verified_at = fields.Datetime(required=True)
+    metadata = fields.Json()
+    _identity = models.Constraint('UNIQUE(connection_id, record_type, remote_list_id)')
+
+    @api.constrains('metadata', 'connection_id', 'remote_list_id')
+    def _validate_reference(self):
+        for row in self:
+            require(row.connection_id.verified_company_identity and row.remote_list_id.strip(),
+                    'Verified company and ListID required.')
+            data = row.metadata
+            if data is not False and data is not None:
+                require(isinstance(data, dict) and data.keys() <= {'taxable', 'inventory'}
+                        and all(type(v) is bool for v in data.values()), 'Invalid reference flags.')
+
+
+class Mapping(models.Model):
+    _name = 'gt.qbd.mapping'
+    _description = 'Desktop master mapping'
+    _inherit = 'gt.qbd.scoped'
+    _rec_name = 'remote_record_id'
+    _editable = LOCAL | {'mapping_type', 'connection_id', 'remote_record_id'}
+
+    mapping_type = fields.Selection(choices(' '.join(TYPES)), required=True)
+    remote_record_id = fields.Many2one('gt.qbd.remote.record', required=True, ondelete='restrict', check_company=True)
+    partner_id = fields.Many2one('res.partner', ondelete='restrict', check_company=True)
+    product_id = fields.Many2one('product.product', ondelete='restrict', check_company=True)
+    account_id = fields.Many2one('account.account', ondelete='restrict', check_company=True)
+    tax_id = fields.Many2one('account.tax', ondelete='restrict', check_company=True)
+    method_id = fields.Many2one('account.payment.method.line', ondelete='restrict', check_company=True)
+    term_id = fields.Many2one('account.payment.term', ondelete='restrict', check_company=True)
+    state = fields.Selection(choices('draft approved invalid archived'), default='draft', required=True, index=True)
+    active = fields.Boolean(default=True)
+    validated_at = fields.Datetime()
+    validated_by = fields.Many2one('res.users')
+
+    _local = models.UniqueIndex(
+        '(connection_id, mapping_type, COALESCE(partner_id, product_id, account_id, tax_id, method_id, term_id)) WHERE active',
+        'Archive the existing mapping first.')
+
+    def _before_edit(self, vals):
+        self._lock()
+        require(self.state == 'draft', 'Only draft mappings can be edited.')
+
+    def _validate_config(self):
+        for row in self:
+            key, category = TYPES[row.mapping_type]
+            require([k for k in LOCAL if row[k]] == [key], 'Choose exactly the applicable local record.')
+            local = row[key]
+            remote = row.remote_record_id
+            for record in (local, remote, row.connection_id):
+                record.check_access('read')
+            company = row.company_id
+            require(remote.connection_id == row.connection_id and remote.record_type == category
+                    and remote.remote_active and remote.last_verified_at, 'Incompatible Desktop reference.')
+            if key == 'account_id':
+                kind = 'asset_receivable' if row.mapping_type == 'receivable_account' else 'asset_cash'
+                require(company in local.company_ids and local.account_type == kind, 'Wrong account type or company.')
+            else:
+                require(not local.company_id or local.company_id == company, 'Local company mismatch.')
+            if key == 'method_id':
+                require(local.payment_type == 'inbound', 'Choose an inbound payment method.')
+
+    def _change(self, state):
+        self._authorize()
+        self._lock()
+        require(self.active, 'Mapping archived.')
+        vals = dict(state=state, active=state != 'archived')
+        if state == 'approved':
+            require(self.state == 'draft', 'Approval requires a draft.')
+            self._validate_config()
+            vals.update(validated_at=fields.Datetime.now(), validated_by=self.env.uid)
+        self._update(vals)
+        connection = self.connection_id
+        connection._lock()
+        connection._update({'mapping_revision': connection.mapping_revision + 1})
+
+    def action_approve(self):
+        self._change('approved')
+
+    def action_archive(self):
+        self._change('archived')
+
+
+class Connection(models.Model):
+    _inherit = 'gt.qbd.connection'
+
+    mapping_revision = fields.Integer(default=0)
