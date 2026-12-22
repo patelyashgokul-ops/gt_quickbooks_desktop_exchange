@@ -298,3 +298,58 @@ class TestInvoices(ExchangeCase, HttpCase):
         self.assertEqual(self.job.binding_id.remote_txn_id,'TX')
         self.assertEqual(self.wizard().eligible,0)
 
+
+    def test_review(self):
+        self.begin()
+        self.assertEqual(self.receive(response(self.send(),self.returned())),100)
+        self.env.invalidate_all()
+        row = self.job.evidence_ids
+        with self.assertRaises(ValidationError):
+            row.action_decide('Check register matched', link=True)
+        row.action_check()
+        self.ticket=self.call('authenticate',strUserName=self.conn.qbwc_username,strPassword=self.password)[0].text
+        for body in (HOST,company(self.conn),PREFS,self.returned()):
+            self.assertGreater(self.receive(response(self.send(),body)),0)
+        self.env.invalidate_all()
+        verified=self.job.evidence_ids.filtered(lambda r:r.stage=='Candidate')
+        verified.action_decide('Independent register evidence 001', link=True)
+        self.assertEqual(self.job.binding_id.remote_txn_id,'TX')
+        self.assertFalse(self.job.exact_request)
+        self.assertFalse(self.job._payment_identity())  # existing conflict still needs resolution
+
+    def test_missing_remote(self):
+        self.assertEqual(self.receive(self.ack(self.dispatch())),80)
+        self.assertEqual(self.receive(response(self.send(),code='1')),100)
+        self.env.invalidate_all()
+        self.assertEqual(self.job.verification,'remote_missing')
+        self.assertEqual(self.job.binding_id.remote_txn_id,'TX')
+        self.assertFalse(self.job._payment_identity())
+
+    def test_conflicting_ack(self):
+        ack=self.ack(self.dispatch())
+        self.assertEqual(self.receive(ack),80)
+        self.assertEqual(self.receive(ack.replace('>TX<','>OTHER<')),-1)
+        self.env.invalidate_all()
+        self.assertEqual(self.job.binding_id.remote_txn_id,'TX')
+        self.assertEqual(self.env['gt.qbd.exception'].search_count([
+            ('job_id','=',self.job.id),('exception_type','=','duplicate_conflict')]),1)
+
+    def test_wrong_file(self):
+        self.startPatcher(patch.object(invoices,'DEVICE_VERIFIED',True))
+        self.wizard().action_queue()
+        self.ticket=self.call('authenticate',strUserName=self.conn.qbwc_username,strPassword=self.password)[0].text
+        self.assertGreater(self.receive(response(self.send(),HOST)),0)
+        self.assertEqual(self.receive(response(self.send(),company(self.conn).replace('Synthetic','Wrong'))),-1)
+        self.env.invalidate_all()
+        self.assertFalse(self.doc.qbd_jobs.exact_request)
+        self.assertEqual(self.doc.qbd_jobs.state,'blocked')
+
+    def test_structure(self):
+        self.doc.button_draft()
+        self.doc.button_cancel()
+        self.assertEqual(self.wizard().eligible,0)
+        for kind in ('out_refund','in_invoice'):
+            doc=self._create_invoice(move_type=kind,partner_id=self.partner_a,post=True,
+                invoice_line_ids=[self._prepare_invoice_line(product_id=self.product,price_unit=50)])
+            self.assertEqual(self.wizard(doc).eligible,0)
+
