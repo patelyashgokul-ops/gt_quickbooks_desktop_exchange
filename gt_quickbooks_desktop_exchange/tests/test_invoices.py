@@ -444,3 +444,73 @@ class TestInvoices(ExchangeCase, HttpCase):
         self.assertEqual(self.job.verification,'mismatch')
         self.assertFalse(self.job._payment_identity())
 
+    def test_cutover(self):
+        date = self.doc.date
+        for values in (dict(exchange_start_date=date+timedelta(days=1)),
+                       dict(exchange_start_date=False), dict(approved_at=False)):
+            with self.env.cr.savepoint() as sp:
+                self.conn._update(values)
+                with self.assertRaises(ValidationError):
+                    self.inspect()
+                sp.rollback()
+        self.assertEqual(self.doc.date,date)
+        self.assertEqual(self.doc.invoice_date,date)
+        self.assertEqual(self.inspect()['start'],str(date))
+
+    def test_integrity_before_add(self):
+        self.begin()
+        self.doc.button_draft()
+        for _ in range(2):
+            self.assertGreater(self.receive(response(self.send(),code='1')),0)
+        self.assertFalse(self.send())
+        self.env.invalidate_all()
+        self.assertFalse(self.job.attempt_ids)
+        self.assertTrue(self.job.divergent)
+        self.assertEqual(self.job.state,'blocked')
+
+    def test_ambiguous(self):
+        self.begin()
+        candidates=self.returned()+self.returned().replace('>TX<','>OTHER<')
+        self.assertEqual(self.receive(response(self.send(),candidates)),100)
+        self.env.invalidate_all()
+        self.assertEqual(len(self.job.evidence_ids),2)
+        row=self.job.evidence_ids.filtered(lambda r:r.txn=='TX')
+        row.action_check()
+        self.ticket=self.call('authenticate',strUserName=self.conn.qbwc_username,strPassword=self.password)[0].text
+        for body in (HOST,company(self.conn),PREFS,self.returned()):
+            self.assertGreater(self.receive(response(self.send(),body)),0)
+        self.env.invalidate_all()
+        verified=self.job.evidence_ids.filtered(lambda r:r.stage=='Candidate')
+        with self.assertRaisesRegex(ValidationError,'other invoice candidates'):
+            verified._decide('Unresolved duplicate reference',link=True)
+        self.assertFalse(self.job.binding_id)
+
+    def test_cleanup_failure(self):
+        self.assertEqual(self.receive(self.ack(self.dispatch())),80)
+        self.assertEqual(self.receive(response(self.send(),self.returned())),90)
+        self.assertIn('oldMessageSetID', self.send())
+        self.assertEqual(self.receive('<QBXML><QBXMLMsgsRs messageSetStatusCode="600"/></QBXML>'),-1)
+        self.env.invalidate_all()
+        self.assertEqual(self.job.cleanup,'review')
+        self.assertEqual(self.job.remote_txn,'TX')
+        self.assertEqual(self.wizard().eligible,0)
+        self.assertEqual(len(self.job.attempt_ids),1)
+
+    def test_lost_search_empty(self):
+        original=self.dispatch()
+        self.call('closeConnection')
+        self.env.invalidate_all()
+        self.job.action_scan()
+        self.ticket=self.call('authenticate',strUserName=self.conn.qbwc_username,strPassword=self.password)[0].text
+        for body in (HOST,company(self.conn),PREFS):
+            self.assertGreater(self.receive(response(self.send(),body)),0)
+        for expected in (55,100):
+            query=self.send()
+            self.assertIn('InvoiceQueryRq',query)
+            self.assertEqual(self.receive(response(query,code='1')),expected)
+        self.env.invalidate_all()
+        self.assertEqual(self.job.state,'uncertain')
+        self.assertEqual(self.job.exact_request,original)
+        self.assertFalse(self.job.binding_id)
+        self.assertEqual(self.wizard().eligible,0)
+
