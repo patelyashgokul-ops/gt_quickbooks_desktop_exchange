@@ -9,9 +9,9 @@ T numbers refer to Phase 1. See [Phase 2 evidence](PHASE2.md) for test names, co
 | AC-03 | Independent company configuration. | Implemented and verified | Independent file setup, tenant and company tests |
 | AC-04 | Authentication rejection. | Implemented and verified | test_auth, test_limit and test_suspended |
 | AC-05 | Session expiry. | Implemented and verified | test_expired, test_scope and legacy ticket scope |
-| AC-06 | Company file mismatch protection. | Partially implemented | test_wrong_file, test_missing_marker and test_no_identity_replacement. Clones can retain markers |
+| AC-06 | Company file mismatch protection. | Partially implemented | test_wrong_file, test_missing_marker, test_file_changed_mid_scan and test_no_identity_replacement. Clones can retain markers |
 | AC-07 | QBWC configuration. | Partially implemented | test_qwc, test_invalid_origin. Client import pending |
-| AC-08 | Remote reference discovery. | Partially implemented | test_http, test_discovery and test_interruption. Real list behavior pending |
+| AC-08 | Remote reference discovery. | Partially implemented | test_http, test_discovery, test_distributor_refresh and test_interruption. Real list behavior pending |
 | AC-09 | Customer mapping validation. | Implemented and verified | test_discovery and test_mapping_policy |
 | AC-10 | Item mapping validation. | Implemented and verified | test_discovery and test_mapping_policy. Inventory posting excluded |
 | AC-11 | Tax mapping validation. | Implemented and verified | test_reference_categories and test_mapping_policy. Financial tax verification deferred |

@@ -22,4 +22,10 @@ curl.exe -fsSL --parallel 'https://static.developer.intuit.com/qbSDK-current/com
 ../.venv/Scripts/python ../custom_addons/gt_quickbooks_desktop_exchange/tests/check_contract.py
 ```
 
-The OSR checks compare generated names, declared attributes, field ordering and projected names. They are not a full qbXML DTD, SDK validator or genuine client test.
+The OSR checks compare generated names, declared attributes, field ordering and projected names. They also compile restricted request schemas in memory from US SDK definitions, filtering fields by minimum version. For 8.0 and 13.0, test the nine initial queries and the two iterator continuations. Each of the 22 positive checks has a negative control containing an unauthorized write element. These schemas cover the generated subset. They do not replace Intuit’s full SDK Validator or genuine client testing.
+
+## Failure handling
+
+The [SDK error tables](https://static.developer.intuit.com/resources/QBSDK_ProGuide.pdf#page=516) inform the connection messages. For 0x80040416 open the intended file or configure its full path. For 0x8004041E resolve competing access before trying again. The callback ends the session without selecting another file. Unknown HRESULT details stay outside the audit data. Company marker failures and in-session path changes raise a high-severity exception and suspend the connection. The session retains only a digest of a supplied path. Missing paths alone never establish identity.
+
+The [SDK iterator rules](https://static.developer.intuit.com/resources/QBSDK_ProGuide.pdf#page=79) govern full refresh. Each nonterminal page has a validated iterator ID. A response must consume exactly the expected number of remaining entries. No Stop request follows a zero count. Interrupted sessions restart with Start.

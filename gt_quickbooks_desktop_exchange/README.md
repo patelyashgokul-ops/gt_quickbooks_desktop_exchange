@@ -35,6 +35,12 @@ Completed attempts and acknowledged bindings are retained indefinitely. No appli
 - Compare currency_id with company_id.currency_id and use res.currency.rounding and compare_amounts. No foreign currency workflow exists. account.account uses company_ids. Journals and taxes use company_id. product.product delegates to the template and partners and products may be shared.
 - res.company._get_user_fiscal_lock_date(journal) combines fiscal, hard and applicable journal locks. Tax locks are separate. Preserve standard access checks and lock enforcement. This add-on does no accounting posting. Accounting roles such as account.group_account_invoice, account.group_account_readonly and account.group_account_manager remain independent of exchange roles.
 
+## Use without QuickBooks installed
+
+Install the Odoo addon on the server even when that machine has no QuickBooks software. Managers can configure companies, generate credentials and download QWC files. Live discovery requires a Windows client connected to an authorized company. Work remains queued until a client connects.
+
+For a local demonstration without a Windows client, use only the disposable Odoo database instructions in [Phase 2 evidence](PHASE2.md). The Odoo tests run the SOAP client against the actual local HTTP route, demonstrate enrollment and mapping workflows and exercise 10,000 synthetic customers. Test data is isolated from business databases. No simulator, test-only HTTP bypass or sample company is enabled on a normal deployment.
+
 ## Configure Windows discovery
 
 1. Use one Odoo process configuration per dedicated hostname with exactly one database specified by db_name. Use an anchored dbfilter matching that database and disable list_db. Block database management routes at the edge. The controller rejects ambiguous db_name settings, query strings, browser session cookies and origins that differ from gt_qbd.origin. Set that string in System Parameters, for example `https://connector.example.com` without path, port or trailing slash. The QWC advertises `/gt_quickbooks_desktop_exchange/qbwc` on this origin.
