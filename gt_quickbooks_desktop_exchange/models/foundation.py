@@ -34,6 +34,7 @@ class Protected(models.AbstractModel):
     _name = 'gt.qbd.protected'
     _description = 'Exchange access boundary'
     _editable = frozenset()
+    _edit_role = 'manager'
     _check_company_auto = True
 
     company_id = fields.Many2one('res.company', required=True, index=True,
@@ -55,12 +56,12 @@ class Protected(models.AbstractModel):
     def create(self, vals_list):
         if not self._editable:
             raise AccessError('Exchange records are created by the exchange service.')
-        self._authorize()
+        self._authorize(self._edit_role)
         for vals in vals_list:
             if vals.keys() - self._editable - {'company_id'}:
                 raise AccessError('Protected exchange fields.')
         records = self._insert(vals_list)
-        records._authorize()
+        records._authorize(self._edit_role)
         records._validate_config()
         return records
 
@@ -75,7 +76,7 @@ class Protected(models.AbstractModel):
     def write(self, vals):
         if not self._editable or vals.keys() - self._editable:
             raise AccessError('Protected exchange fields.')
-        self._authorize()
+        self._authorize(self._edit_role)
         for record in self.sorted('id'):
             record._before_edit(vals)
         result = self._update(vals)

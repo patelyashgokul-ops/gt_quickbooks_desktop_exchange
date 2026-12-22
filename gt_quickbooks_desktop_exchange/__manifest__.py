@@ -3,12 +3,12 @@
     "summary": "Manage company connections, reference mappings and audited exchange queues",
     "description": """
 Configure company-specific connections, approve verified reference mappings
-and investigate exchange exceptions. This foundation does not connect to
-QuickBooks Desktop or send financial transactions.
+and investigate exchange exceptions. Read-only Web Connector discovery.
+Financial export is unavailable.
 
 `Schedule Demo - QuickBooks Desktop Exchange <mailto:patelyash.gokul@gmail.com?subject=Schedule%20Demo%20-%20QuickBooks%20Desktop%20Exchange>`_
 """,
-    "version": "20.0.1.0.0",
+    "version": "20.0.2.0.0",
     "category": "Accounting/Accounting",
     "author": "Golok Technology",
     "support": "patelyash.gokul@gmail.com",

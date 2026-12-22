@@ -21,12 +21,14 @@ class RemoteRecord(models.Model):
     _inherit = 'gt.qbd.scoped'
     _rec_name = 'remote_full_name'
 
-    record_type = fields.Selection(choices('customer item account sales_tax_item sales_tax_code payment_method payment_term'), required=True)
+    record_type = fields.Selection(choices('customer item account sales_tax_item sales_tax_group sales_tax_code payment_method payment_term'), required=True)
     remote_list_id = fields.Char(required=True, index=True)
     remote_full_name = fields.Char(required=True)
     remote_edit_sequence = fields.Char()
     remote_active = fields.Boolean(default=True)
     last_verified_at = fields.Datetime(required=True)
+    details = fields.Json()
+    seen_run_id = fields.Many2one('gt.qbd.run', check_company=True, index=True)
     metadata = fields.Json()
     _identity = models.Constraint('UNIQUE(connection_id, record_type, remote_list_id)')
 
@@ -46,6 +48,10 @@ class Mapping(models.Model):
     _description = 'Desktop master mapping'
     _inherit = 'gt.qbd.scoped'
     _rec_name = 'remote_record_id'
+    _edit_role = 'operator'
+    invalid_reason = fields.Char()
+    remote_details = fields.Json(related='remote_record_id.details')
+    _approved_remote = models.UniqueIndex("(connection_id, mapping_type, remote_record_id) WHERE state='approved'")
     _editable = LOCAL | {'mapping_type', 'connection_id', 'remote_record_id'}
 
     mapping_type = fields.Selection(choices(' '.join(TYPES)), required=True)
@@ -90,12 +96,18 @@ class Mapping(models.Model):
 
     def _change(self, state):
         self._authorize()
+        self.connection_id._lock()
         self._lock()
         require(self.active, 'Mapping archived.')
         vals = dict(state=state, active=state != 'archived')
         if state == 'approved':
             require(self.state == 'draft', 'Approval requires a draft.')
             self._validate_config()
+            connection = self.connection_id
+            require(connection.enabled and connection._fresh(connection.last_verified_at)
+                    and connection.run_id.state not in ('running','queued'), 'Verify the company and finish discovery.')
+            self._compatible()
+            connection._event('Mapping approved', str(self.id))
             vals.update(validated_at=fields.Datetime.now(), validated_by=self.env.uid)
         self._update(vals)
         connection = self.connection_id

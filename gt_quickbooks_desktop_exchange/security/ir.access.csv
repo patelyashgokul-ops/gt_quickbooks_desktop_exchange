@@ -19,3 +19,9 @@ scope_exception,Company exception,gt.qbd.exception,,crud,"[('company_id','in',co
 read_exception,Read exception,gt.qbd.exception,group_qbd_viewer,r,
 manage_exception,Manage exception,gt.qbd.exception,group_qbd_manager,ru,
 scope_session,Company session,gt.qbd.session,,crud,"[('company_id','in',company_ids)]"
+prepare_mapping,Prepare drafts,gt.qbd.mapping,group_qbd_operator,cru,
+scope_run,Company run,gt.qbd.run,,crud,"[('company_id','in',company_ids)]"
+read_run,Read run,gt.qbd.run,group_qbd_viewer,r,
+scope_event,Company event,gt.qbd.event,,crud,"[('company_id','in',company_ids)]"
+read_event,Read event,gt.qbd.event,group_qbd_manager,r,
+private_limit,Internal throttle,gt.qbd.limit,,crud,"[('id','=',0)]"
