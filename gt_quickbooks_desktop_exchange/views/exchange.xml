@@ -313,6 +313,7 @@
         <field name="arch" type="xml">
             <list delete="0" duplicate="0" create="0" decoration-danger="state in ['open','failed','uncertain','error','blocked']" decoration-success="state in ['active','approved','verified','completed','resolved']">
                 <field name="exception_type"/>
+                <field name="severity" widget="badge" decoration-danger="severity == 'high'"/>
                 <field name="company_id"/>
                 <field name="connection_id"/>
                 <field name="job_id"/>
@@ -334,6 +335,7 @@
             </header>
             <sheet><group><group>
                 <field name="exception_type" readonly="1"/>
+                <field name="severity" readonly="1"/>
                 <field name="company_id" readonly="1"/>
                 <field name="connection_id" readonly="1" domain="[('company_id','=',company_id)]"/>
                 <field name="job_id" readonly="1"/>

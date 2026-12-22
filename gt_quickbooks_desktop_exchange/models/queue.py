@@ -328,6 +328,14 @@ class ExceptionRecord(models.Model):
     _inherit = 'gt.qbd.scoped'
     _rec_name = 'exception_type'
 
+    severity = fields.Selection(choices('high review'), compute='_severity')
+
+    @api.depends('exception_type')
+    def _severity(self):
+        for issue in self:
+            issue.severity = 'high' if issue.exception_type in (
+                'company_file_mismatch', 'duplicate_conflict', 'uncertain_transaction') else 'review'
+
     job_id = fields.Many2one('gt.qbd.job', index=True, check_company=True, ondelete='restrict')
     batch_id = fields.Many2one(related='job_id.batch_id')
     exception_type = fields.Selection(choices(

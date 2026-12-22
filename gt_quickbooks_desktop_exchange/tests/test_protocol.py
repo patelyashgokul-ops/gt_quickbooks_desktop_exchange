@@ -508,6 +508,8 @@ class TestProtocol(ExchangeCase):
         self.assertFalse(self.c.enabled)
         self.assertEqual(self.c.state, 'suspended')
         self.assertEqual(self.c.run_id.error, 'Company identity mismatch')
+        issue = self.env['gt.qbd.exception'].search([('connection_id', '=', self.c.id)])
+        self.assertEqual(issue.severity, 'high')
         self.assertFalse(self.c.run_id.created_count)
 
     def test_distributor_refresh(self):
@@ -550,3 +552,29 @@ class TestProtocol(ExchangeCase):
         logging.getLogger(__name__).info('Distributor test: %d pages, peak SQL %d per page, %.2fs',
                                          len(counts), max(counts), time.monotonic()-start)
         self.assertLess(max(counts), 125)
+
+
+    def test_warning_and_file_diagnostics(self):
+        self.begin()
+        self.assertEqual(self.call('connectionError', hresult='0x80040416', message='secret'), 'DONE')
+        self.assertIn('Open the intended company', self.call('getLastError'))
+        self.c.action_verify()
+        self.begin()
+        self.assertEqual(self.receive(response(self.send(), HOST, code='999', severity='Warn')), -1)
+        self.assertEqual(self.call('getLastError'), 'Warning requires review')
+        self.assertFalse(self.c.pending_review)
+
+    def test_completed_absence_invalidates_once(self):
+        self.enroll()
+        self.scan()
+        mapping = self.env['gt.qbd.mapping'].create(dict(connection_id=self.c.id,
+            mapping_type='customer', partner_id=self.partner_a.id, remote_record_id=self.records['A'].id))
+        mapping.action_approve()
+        self.c.action_refresh()
+        self.verify()
+        self.step('', code='1')
+        self.step('', code='1')
+        self.assertEqual(mapping.state, 'invalid')
+        self.assertTrue(mapping.invalid_reason)
+        self.assertFalse(self.records['A'].remote_active)
+        self.assertEqual(len(self.c.run_id.events.filtered(lambda e: e.name == 'Mapping invalidated')), 1)

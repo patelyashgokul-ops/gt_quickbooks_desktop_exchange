@@ -106,7 +106,11 @@ class Protocol(models.Model):
         check(c.state in ('active','awaiting_verification'))
         if name == 'connectionError':
             check(c.run_id.state == 'running')
-            s._fail('Check QuickBooks, file path and application authorization')
+            code = args['hresult'].lower()
+            s._fail({
+                '0x80040416': 'Open the intended company in QuickBooks or configure its full path',
+                '0x8004041e': 'Single-user access required. Close competing sessions and try again',
+            }.get(code, 'Check QuickBooks, file path and application authorization'))
             return 'DONE'
         try:
             with self.env.cr.savepoint():
@@ -148,8 +152,7 @@ class Session(models.Model):
         mismatch = reason == 'Company identity mismatch' or self.run_id.current_query == 'Company'
         identity = mismatch or self.run_id.current_query in xml.VERIFY or reason in {
             'Unsupported US Enterprise release or SDK', 'Verify USD and disable multicurrency'}
-        c._event(reason, self.request_key)
-        c._interrupt(reason)
+        c._interrupt(reason, self.request_key)
         vals = dict(closing_date_verified_at=False, pending_review=False)
         if identity:
             vals.update(enabled=False, state='suspended', evidence_at=False)
@@ -204,7 +207,7 @@ class Session(models.Model):
         check(not (rs.text or '').strip() and set(rs.attrib) <= {
             'statusCode','statusMessage','statusSeverity','requestID','iteratorID','iteratorRemainingCount','retCount'})
         code, severity = rs.get('statusCode'), rs.get('statusSeverity')
-        check(severity != 'Warn', 'Warning requires review')
+        check(severity not in ('Warn', 'Warning'), 'Warning requires review')
         check(severity == 'Info' and (code == '0' or (code == '1' and not len(rs) and kind in xml.MASTERS)),
               'QuickBooks rejected query')
         order = xml.VERIFY + (list(xml.MASTERS) if run.scope == 'masters' else [])

@@ -144,11 +144,11 @@ class Connection(models.Model):
             ('closed_at','=',False), ('expires_at','>',now()),
             ('last_activity_at','>',now()-timedelta(minutes=5))], limit=1)
 
-    def _interrupt(self, reason):
+    def _interrupt(self, reason, request_key=None):
         if self.run_id.state in ('queued','running'):
             self.run_id.sudo()._update(dict(state='failed', error=reason, finished_at=now()))
             self.sudo()._update(dict(last_failure=now(), last_error=reason))
-            self._event(reason)
+            self._event(reason, request_key)
 
     def _stop(self, state):
         super()._stop(state)
