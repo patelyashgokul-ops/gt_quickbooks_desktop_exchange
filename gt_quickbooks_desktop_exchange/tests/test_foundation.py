@@ -280,3 +280,33 @@ class TestFoundation(ExchangeCase):
         self.assertFalse(self.conn.enabled)
         with self.assertRaises(AccessError):
             self.conn.unlink()
+
+    def test_reference_categories(self):
+        for category, remote, key, local in [
+            ('item', 'item', 'product_id', self.product_a),
+            ('receivable_account', 'account', 'account_id', self.company_data['default_account_receivable']),
+            ('tax_item', 'sales_tax_item', 'tax_id', self.tax_sale_a),
+            ('tax_code', 'sales_tax_code', 'tax_id', self.tax_sale_a),
+        ]:
+            mapping = self.env['gt.qbd.mapping'].create({
+                'company_id': self.a.id, 'connection_id': self.conn.id,
+                'remote_record_id': self.remote(remote).id, 'mapping_type': category, key: local.id})
+            mapping.action_approve()
+            self.assertEqual(mapping.state, 'approved')
+
+    def test_unsupported_remote(self):
+        fresh, _ = self.connection('Unsupported', False)
+        self.assertFalse(fresh._verify_identity(digest('file'), 'US', 'EUR', 'Enterprise', '24.0'))
+        self.assertEqual(fresh.state, 'suspended')
+        with self.assertRaises(ValidationError):
+            fresh._activate()
+
+    def test_ticket_scope(self):
+        ticket = self.conn._issue(self.password)
+        second = self.env['gt.qbd.connection'].with_company(self.b).create({'name': 'B'})
+        second.action_rotate()
+        second._verify_identity(digest('file B'), 'US', 'USD', 'Enterprise', '24.0')
+        second._activate()
+        with self.assertRaises(ValidationError):
+            second._consume(ticket)
+        self.conn._consume(ticket)
