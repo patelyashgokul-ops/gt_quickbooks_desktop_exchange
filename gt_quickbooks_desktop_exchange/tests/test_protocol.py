@@ -92,6 +92,32 @@ class TestTransport(HttpCase):
         c.invalidate_recordset()
         self.assertTrue(c.pending_review)
         self.assertFalse(c.enabled)
+        def call12(name, **args):
+            soap = xml.SOAP['application/soap+xml']
+            reply = self.url_open(xml.PATH, data=envelope(name,args,soap),
+                headers={'Content-Type': f'application/soap+xml; charset=utf-8; action="{xml.NS}{name}"'})
+            self.assertEqual(reply.status_code,200)
+            return xml.parse(reply.content)[0][0][0]
+
+        c.action_confirm()
+        c.action_refresh()
+        ticket = call12('authenticate',strUserName=c.qbwc_username,strPassword=password)[0].text
+        bodies = [HOST,company(c),PREFS,row('Account','Sales','<AccountType>Income</AccountType>'),
+                  row('Customer','CustomerA'),row('ItemService','ServiceA',
+                  '<SalesOrPurchase><AccountRef><ListID>Sales</ListID></AccountRef></SalesOrPurchase>'),
+                  row('SalesTaxCode','Taxable','<IsTaxable>true</IsTaxable>'),
+                  row('PaymentMethod','Cash','<PaymentMethodType>Cash</PaymentMethodType>'),
+                  row('StandardTerms','Net30','<StdDueDays>30</StdDueDays>')]
+        for i, body in enumerate(bodies,1):
+            query = call12('sendRequestXML',ticket=ticket,**CAPS).text
+            attrs = dict(iteratorRemainingCount='0') if i in (5,6) else {}
+            result = call12('receiveResponseXML',ticket=ticket,response=response(query,body,**attrs),
+                            hresult='',message='')
+            self.assertEqual(int(result.text),100*i//9)
+        self.assertEqual(call12('closeConnection',ticket=ticket).text,'Closed')
+        c.invalidate_recordset()
+        self.assertEqual(c.run_id.created_count,6)
+        self.assertEqual(c.run_id.state,'completed')
         bad = self.url_open(xml.PATH+'?db=wrong',data=envelope('serverVersion',{}),
                             headers={'Content-Type':'text/xml','SOAPAction':xml.NS+'serverVersion'})
         self.assertEqual(bad.status_code,500)
@@ -142,6 +168,7 @@ class TestProtocol(ExchangeCase):
     def enroll(self):
         self.verify()
         self.assertTrue(self.c.pending_review)
+        self.assertEqual(self.c.health,'Awaiting confirmation')
         self.c.action_confirm()
         self.assertTrue(self.c.enabled)
 
@@ -177,6 +204,9 @@ class TestProtocol(ExchangeCase):
         self.enroll()
         self.scan()
         self.assertEqual(self.c.run_id.created_count,8)
+        self.assertEqual(self.c.health,'Recently verified')
+        self.assertEqual(self.c.period_status,'Verified cutoff')
+        self.assertTrue(self.c.last_refresh)
         self.assertEqual(self.records['Tax'].record_type,'sales_tax_item')
         self.assertEqual(self.records['Net'].details['StdDueDays'],'30')
         self.assertEqual(self.records['Cash'].details['PaymentMethodType'],'Cash')
@@ -233,6 +263,7 @@ class TestProtocol(ExchangeCase):
         self.assertTrue(self.c.last_auth)
         self.assertEqual(self.session.ticket_hash,digest(self.ticket))
         self.assertEqual(self.login(),['','busy'])
+        self.assertEqual(self.c.health,'Active session')
         self.c.action_rotate()
         with self.assertRaises(ValueError):
             self.send()

@@ -145,6 +145,7 @@ class Session(models.Model):
     def _fail(self, reason):
         c = self.connection_id
         identity = self.run_id.current_query in xml.VERIFY
+        c._event(reason, self.request_key)
         c._interrupt(reason)
         vals = dict(closing_date_verified_at=False, pending_review=False)
         if identity:

@@ -211,8 +211,9 @@ class Connection(models.Model):
 
 
     def _review_mappings(self):
-        for mapping in self.env['gt.qbd.mapping'].search([
-                ('connection_id','=',self.id), ('state','=','approved')]):
+        mappings = self.env['gt.qbd.mapping'].search([
+                ('connection_id','=',self.id), ('state','=','approved')])
+        for mapping in mappings:
             try:
                 mapping._validate_config()
                 mapping._compatible()

@@ -79,6 +79,9 @@ class Connection(models.Model):
     evidence_by = fields.Many2one('res.users')
     exception_count = fields.Integer(compute='_status')
 
+    @api.depends('state','active','last_verified_at','last_error','pending_review','run_id.state',
+                 'closing_date_verified_at','detected_closing_date','configured_closing_date',
+                 'exchange_start_date','company_id')
     def _status(self):
         for c in self:
             c.exception_count = self.env['gt.qbd.exception'].search_count([
@@ -87,7 +90,8 @@ class Connection(models.Model):
             c.period_status = ('Unavailable' if not c.closing_date_verified_at else
                                'Stale' if not c._fresh(c.closing_date_verified_at) else
                                'Verified cutoff' if c.detected_closing_date else 'Confirmed no closing date')
-            c.health = (c.state if not c.active or c.state == 'suspended' else
+            c.health = ('Suspended - '+c.last_error if c.state == 'suspended' and c.last_error else
+                        c.state if not c.active or c.state == 'suspended' else
                         'Waiting for Web Connector' if c.run_id.state == 'queued' else
                         'Active session' if c.run_id.state == 'running' and c._live() else
                         'Interrupted' if c.run_id.state == 'running' else
