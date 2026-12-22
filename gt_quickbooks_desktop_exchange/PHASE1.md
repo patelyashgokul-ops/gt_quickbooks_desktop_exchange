@@ -1,5 +1,20 @@
 # Phase 1 engineering report
 
+**PHASE 1 COMPLETE — READY FOR PHASE 2**
+
+All 38 mandatory Phase 1 checks passed. None failed or went unrun. This decision covers the local foundation only.
+
+| Run | Passed | Failed or errored | Evidence in project-root .test |
+|---|---:|---:|---|
+| Fresh installation | 49 | 0 | qbd_fresh.log, 47 add-on cases plus Odoo web checks |
+| Final upgrade | 48 | 0 | qbd_final.log, including the rendered demo link |
+| Selected upstream regression | 9 | 0 | qbd_regression.log, eight product barcode cases and one account payment view |
+| Static validation | 1 | 0 | qbd_static.log |
+
+These runs overlap. P1-T02 is the successful fresh installation, T36 the separate static check and T38 the targeted upstream regression. The other 35 numbered checks have matching test methods. T19 and T20 verify separate PostgreSQL backends and one committed winner per race. The fresh run began before the final access selector, archive buttons and demo description changes. The final upgrade exercised the current files. Regression coverage is a sample, not a certification of every installed addon. The reusable PowerShell wrapper was syntax checked. Its underlying commands were run separately.
+
+The [acceptance register](ACCEPTANCE.md) classifies 13 criteria as implemented and verified, 17 as partial, 14 as planned and one as blocked (AC-43). Phase 1 has no outstanding test blocker. Live financial workflows and publication remain out of scope.
+
 ## Environment
 
 The target directory was empty and outside a Git worktree. The project root is C:\PycharmProjects\odoo20. The configured custom addon path is custom_addons\gt_quickbooks_desktop_exchange under that root. The Community checkout is odoo-20.0 at 296f75f32e96875088f17b95bc6ae31032cef3b1. The executable is odoo-20.0\odoo-bin and reports Odoo Server 20.0. The project virtual environment runs Python 3.14.6. The separate system Python was not used. Windows 11 Pro build 26300 runs PostgreSQL 18 on localhost port 5432. Existing odoo-20.0\odoo.conf provides credentials and addon paths.
