@@ -112,7 +112,8 @@ class TestConcurrency(TransactionCase):
             co=env['res.company'].create(dict(name='Invoice race '+uid(),country_id=env.ref('base.us').id))
             env['account.chart.template'].try_loading('generic_coa',co)
             env=env(context={'allowed_company_ids':[co.id]})
-            owner=new_test_user(env,login='invoice_race_'+uid(),groups=PREFIX+'manager',
+            owner=new_test_user(env(context=dict(env.context,no_reset_password=True)),
+                                login='invoice_race_'+uid(),groups=PREFIX+'manager',
                                 company_id=co.id,company_ids=[Command.set(co.ids)])
             customer=env['res.partner'].create(dict(name='Distributor'))
             product=env['product.product'].create(dict(name='Sales service',type='service'))

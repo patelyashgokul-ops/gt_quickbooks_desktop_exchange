@@ -63,7 +63,7 @@ Each row points to a relevant scenario. Grouped assertions are not independent t
 | P3-T57 | No automatic replacement invoice created after source divergence. | TestInvoices.test_source_change | Local scenario |
 | P3-T58 | Repeated export click creates one logical job. | TestInvoices.test_batch_and_access | Local scenario |
 | P3-T59 | Concurrent queue insertion prevents duplicates. | TestConcurrency.test_19_enqueue | Shared queue race |
-| P3-T60 | Concurrent sessions cannot dispatch the same job. | TestConcurrency.test_protocol_race | Session and legacy claim races only |
+| P3-T60 | Concurrent sessions cannot dispatch the same job. | TestConcurrency.test_protocol_race and TestConcurrency.test_invoice_send_race | Competing authentication and simultaneous dispatch callbacks on separate database workers |
 | P3-T61 | Acknowledged invoice cannot be exported again. | TestInvoices.test_http_invoice | Verified state plus local key |
 | P3-T62 | Verified invoice cannot be exported again. | TestInvoices.test_http_invoice | Local scenario |
 | P3-T63 | Uncertain invoice cannot create a new Add job. | TestInvoices.test_lost | Local scenario |
