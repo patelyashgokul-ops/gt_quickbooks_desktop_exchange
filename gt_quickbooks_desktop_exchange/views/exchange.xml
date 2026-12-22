@@ -19,7 +19,8 @@
         <field name="arch" type="xml">
             <form delete="0" duplicate="0">
             <header>
-                <button name="action_rotate" type="object" string="Rotate password" invisible="state == 'archived'" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" confirm="Replace the password and revoke all sessions?"/>
+                <button name="action_setup" type="object" string="Guided setup" class="btn-primary" invisible="not id or state == 'archived'" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/>
+                <button name="action_rotate"  type="object" string="Rotate password" invisible="state == 'archived'" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" confirm="Replace the password and revoke all sessions?"/>
                 <button name="action_suspend" type="object" string="Suspend" invisible="state in ['archived','suspended']" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/>
                 <button name="action_archive" type="object" string="Archive" confirm="Permanently freeze this connection and revoke its sessions?" invisible="state == 'archived'" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/>
                 <field name="state" widget="statusbar" readonly="1"/>
@@ -665,4 +666,42 @@
     <record id="references" model="ir.actions.act_window"><field name="name">Remote References</field>
         <field name="res_model">gt.qbd.remote.record</field><field name="view_mode">list,form</field></record>
     <menuitem id="references_menu" parent="config" action="references" sequence="37"/>
+
+    <record id="setup_steps" model="ir.ui.view">
+        <field name="name">gt.qbd.connection.setup</field>
+        <field name="model">gt.qbd.connection</field>
+        <field name="priority">90</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0" duplicate="0">
+                <group string="1. Identify the company">
+                    <field name="company_id" readonly="1"/>
+                    <field name="expected_name" required="1"/>
+                    <field name="expected_company_file"/>
+                    <field name="qbwc_username" readonly="1"/>
+                    <field name="credential_changed_at" readonly="1"/>
+                </group>
+                <p>Ask your administrator to set gt_qbd.origin to the dedicated HTTPS origin. Copy the generated password immediately.</p>
+                <button type="object" name="action_rotate" string="Generate new password" confirm="Replace credentials and end all sessions?"/>
+                <button type="object" name="action_download" string="Download QWC" invisible="not credential_changed_at"/>
+                <separator string="2. Authorize Windows access"/>
+                <p>Open the intended QuickBooks file. Add this QWC in Web Connector, authorize the application and enter the password. If USD evidence is required, record it under Accounting Preferences before queueing.</p>
+                <button type="object" name="action_verify" string="Queue verification" invisible="not credential_changed_at"/>
+                <p>Run Update Selected on Windows. Reopen setup to review the returned values.</p>
+                <group string="3. Confirm the verified company">
+                    <field name="health" readonly="1"/>
+                    <field name="remote_company_name" readonly="1"/>
+                    <field name="host_info" readonly="1"/>
+                    <field name="remote_home_currency" readonly="1"/>
+                    <field name="period_status" readonly="1"/>
+                    <field name="pending_review" invisible="1"/>
+                    <field name="enabled" invisible="1"/>
+                    <field name="last_refresh" readonly="1"/>
+                </group>
+                <button type="object" name="action_confirm" string="Confirm enrollment" invisible="not pending_review"/>
+                <button type="object" name="action_refresh" string="Refresh Masters" invisible="not enabled"/>
+                <p>After the next completed update, review Remote References and approve mappings. Financial export is unavailable.</p>
+                <footer><button string="Close" special="cancel"/></footer>
+            </form>
+        </field>
+    </record>
 </odoo>

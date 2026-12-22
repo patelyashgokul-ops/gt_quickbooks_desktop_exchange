@@ -100,6 +100,8 @@ class Connection(models.Model):
         dates = [self.configured_closing_date, self.detected_closing_date, company.user_hard_lock_date]
         dates.extend(company._get_user_lock_date(key, ignore_exceptions=True)
                      for key in ('sale_lock_date', 'tax_lock_date', 'fiscalyear_lock_date'))
+        if self.exchange_start_date and self.exchange_start_date > date.min:
+            dates.append(self.exchange_start_date - timedelta(days=1))
         return max([v for v in dates if v and v > date.min], default=False)
 
     def _fresh(self, stamp):
@@ -208,6 +210,13 @@ class Connection(models.Model):
                 or (config['test_enable'] and re.fullmatch(r'http://(localhost|127\.0\.0\.1):\d+', origin)),
                 'Set gt_qbd.origin to a dedicated HTTPS origin.')
         return origin
+
+    def action_setup(self):
+        self._authorize()
+        self.ensure_one()
+        view = self.env.ref('gt_quickbooks_desktop_exchange.setup_steps')
+        return dict(type='ir.actions.act_window', name='Set up Web Connector', target='new',
+                    res_model=self._name, res_id=self.id, views=[(view.id, 'form')])
 
     def action_download(self):
         self._authorize()

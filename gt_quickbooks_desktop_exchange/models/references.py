@@ -72,8 +72,8 @@ class Mapping(models.Model):
         '(connection_id, mapping_type, COALESCE(partner_id, product_id, account_id, tax_id, method_id, term_id)) WHERE active',
         'Archive the existing mapping first.')
 
-    local_domain = fields.Binary(compute='_candidate_domains')
-    remote_domain = fields.Binary(compute='_candidate_domains')
+    local_domain = fields.Json(compute='_candidate_domains')
+    remote_domain = fields.Json(compute='_candidate_domains')
 
     @api.depends('mapping_type','connection_id')
     def _candidate_domains(self):

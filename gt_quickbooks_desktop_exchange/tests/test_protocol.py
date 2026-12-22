@@ -318,6 +318,9 @@ class TestProtocol(ExchangeCase):
     def test_qwc(self):
         with self.assertRaises(AccessError):
             self.as_user(self.c,self.operator)._configuration()
+        manager = self.as_user(self.c,self.manager)
+        view = manager.action_setup()['views'][0][0]
+        self.assertTrue(manager.get_view(view_id=view,view_type='form')['arch'])
         config = self.as_user(self.c,self.manager)._configuration()
         self.assertEqual(config,self.c._configuration())
         for value in (self.pw,self.c.credential_digest):
