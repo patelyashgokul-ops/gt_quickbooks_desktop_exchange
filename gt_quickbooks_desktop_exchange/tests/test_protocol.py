@@ -56,7 +56,7 @@ def row(name, key, extra='', active='true'):
 class TestTransport(HttpCase):
     def test_http(self):
         env = self.env(su=True)
-        env['ir.config_parameter'].set_param('gt_qbd.origin',self.base_url())
+        env['ir.config_parameter'].set_str('gt_qbd.origin',self.base_url())
         c = env['gt.qbd.connection'].create(dict(name='HTTP', expected_name='Synthetic'))
         password = c.action_rotate()['params']['message']
         c.action_verify()
@@ -81,3 +81,266 @@ class TestTransport(HttpCase):
                             headers={'Content-Type':'text/xml','SOAPAction':xml.NS+'serverVersion'})
         self.assertEqual(bad.status_code,500)
         self.assertIn(b'Fault',bad.content)
+
+
+@tagged('post_install','-at_install')
+class TestProtocol(ExchangeCase):
+    def setUp(self):
+        super().setUp()
+        self.conn.action_suspend()
+        self.c, self.pw = self.connection('Synthetic', False)
+        self.c.write(dict(expected_name='Synthetic'))
+        self.c.action_verify()
+        self.model = self.env['gt.qbd.connection']
+        self.env['ir.config_parameter'].set_str('gt_qbd.origin','https://connector.example.com')
+
+    def login(self, password=None, user=None, source='local'):
+        return self.model._callback('authenticate',dict(strUserName=user or self.c.qbwc_username,
+            strPassword=password or self.pw),source)
+
+    def begin(self):
+        self.ticket, selector = self.login()
+        self.assertTrue(self.ticket)
+        self.assertEqual(selector,'')
+        self.session = self.env['gt.qbd.session'].search([('run_id','=',self.c.run_id.id)])
+
+    def call(self, op, **args):
+        return self.model._callback(op,dict(ticket=self.ticket,**args),'local')
+
+    def send(self):
+        return self.call('sendRequestXML',**CAPS)
+
+    def receive(self, data, hresult=''):
+        return self.call('receiveResponseXML',response=data,hresult=hresult,message='private')
+
+    def step(self, body, **attrs):
+        data = response(self.send(),body,**attrs)
+        self.assertGreater(self.receive(data),0)
+        return data
+
+    def verify(self):
+        self.begin()
+        self.step(HOST)
+        self.step(company(self.c))
+        self.step(PREFS)
+
+    def enroll(self):
+        self.verify()
+        self.assertTrue(self.c.pending_review)
+        self.c.action_confirm()
+        self.assertTrue(self.c.enabled)
+
+    def scan(self, rename='First', active='true'):
+        self.as_user(self.c,self.operator).action_refresh()
+        self.verify()
+        self.step(row('Account','Sales','<AccountType>Income</AccountType>'))
+        iterator = xml.guid(uid())
+        data = self.step(row('Customer','A',f'<FullName>{rename}</FullName>',active),
+                         iteratorID=iterator,iteratorRemainingCount='1')
+        count = self.c.run_id.created_count
+        self.assertGreater(self.receive(data),0)
+        self.assertEqual(self.c.run_id.created_count,count)
+        query = self.send()
+        self.assertEqual(xml.parse(query,True)[0][0].get('iteratorID'),iterator)
+        self.assertGreater(self.receive(response(query,row('Customer','B'),
+            iteratorID=iterator,iteratorRemainingCount='0')),0)
+        self.step(row('ItemService','Work','<SalesAndPurchase><IncomeAccountRef><ListID>Sales</ListID>'
+            '</IncomeAccountRef></SalesAndPurchase>')+row('ItemSalesTax','Tax','<TaxRate>5</TaxRate>'),
+            iteratorRemainingCount='0')
+        self.step(row('SalesTaxCode','Code','<IsTaxable>true</IsTaxable>'))
+        self.step(row('PaymentMethod','Cash','<PaymentMethodType>Cash</PaymentMethodType>'))
+        last = self.step(row('StandardTerms','Net','<StdDueDays>30</StdDueDays>'))
+        self.assertEqual(self.receive(last),100)
+        self.assertEqual(self.c.run_id.state,'completed')
+        self.records = {r.remote_list_id:r for r in self.env['gt.qbd.remote.record'].search([
+            ('connection_id','=',self.c.id)])}
+        self.assertEqual(len(self.records),8)
+
+    def test_discovery(self):
+        self.enroll()
+        self.scan()
+        self.assertEqual(self.c.run_id.created_count,8)
+        self.assertEqual(self.records['Tax'].record_type,'sales_tax_item')
+        self.assertEqual(self.records['Net'].details['StdDueDays'],'30')
+        self.assertEqual(self.records['Cash'].details['PaymentMethodType'],'Cash')
+        mappings = self.env['gt.qbd.mapping']
+        for kind, key, local, remote in [
+                ('customer','partner_id',self.partner_a,'A'), ('item','product_id',self.product_a,'Work'),
+                ('receivable_account','account_id',self.company_data['default_account_receivable'],'Sales')]:
+            m = self.env['gt.qbd.mapping'].create(dict(connection_id=self.c.id, mapping_type=kind,
+                remote_record_id=self.records[remote].id, **{key:local.id}))
+            if kind == 'receivable_account':
+                with self.assertRaises(ValidationError):
+                    m.action_approve()
+                continue
+            with self.assertRaises(AccessError):
+                self.as_user(m,self.operator).action_approve()
+            with self.assertRaises(AccessError):
+                m.write(dict(state='approved'))
+            self.as_user(m,self.manager).action_approve()
+            mappings |= m
+        old = self.records['A']
+        self.scan('Renamed')
+        self.assertEqual(self.records['A'],old)
+        self.assertEqual(old.remote_full_name,'Renamed')
+        self.assertEqual(self.c.run_id.unchanged_count,7)
+        self.assertEqual(mappings.mapped('state'),['approved','approved'])
+        self.scan('Renamed','false')
+        self.assertEqual(mappings[0].state,'invalid')
+        self.assertFalse(old.remote_active)
+
+    def test_interruption(self):
+        self.enroll()
+        self.scan()
+        self.c.action_refresh()
+        self.verify()
+        self.step(row('Account','Sales','<AccountType>Income</AccountType>'))
+        self.step(row('Customer','C'),iteratorID=xml.guid(uid()),iteratorRemainingCount='2')
+        self.call('closeConnection')
+        self.assertEqual(self.c.run_id.state,'failed')
+        self.assertTrue(self.records['A'].remote_active)
+        self.c.action_refresh()
+        self.verify()
+        self.step('',code='1')
+        self.assertFalse(self.records['Sales'].remote_active)
+        query = self.send()
+        self.assertEqual(xml.parse(query,True)[0][0].get('iterator'),'Start')
+        self.assertEqual(self.receive(response(query,'<CustomerRet/>',iteratorRemainingCount='0')),-1)
+        self.assertTrue(self.records['A'].remote_active)
+
+    def test_auth(self):
+        self.assertEqual(self.login('bad'),['','nvu'])
+        self.assertEqual(self.login(user='missing'),['','nvu'])
+        self.begin()
+        self.assertFalse(self.c.last_verified_at)
+        self.assertTrue(self.c.last_auth)
+        self.assertEqual(self.session.ticket_hash,digest(self.ticket))
+        self.assertEqual(self.login(),['','busy'])
+        self.c.action_rotate()
+        with self.assertRaises(ValueError):
+            self.send()
+        self.c.action_suspend()
+        self.assertEqual(self.login(),['','nvu'])
+
+    def test_limit(self):
+        for _ in range(10):
+            self.assertTrue(self.env['gt.qbd.limit']._allowed('local'))
+        self.assertEqual(self.login(),['','nvu'])
+
+    def test_expired(self):
+        self.begin()
+        self.session._update(dict(last_activity_at=fields.Datetime.now()-timedelta(minutes=6)))
+        with self.assertRaises(ValueError):
+            self.send()
+        self.assertEqual(self.login(),['','none'])
+        self.assertEqual(self.c.run_id.state,'failed')
+
+    def test_completion(self):
+        self.verify()
+        self.assertEqual(self.c.negotiated_qbxml_version,'13.0')
+        self.assertEqual(str(self.c.detected_closing_date),'2020-01-01')
+        self.assertEqual(self.login(),['','none'])
+        for _ in range(2):
+            self.assertEqual(self.call('closeConnection'),'Closed')
+        self.assertNotIn(self.ticket,str(self.c.run_id.events.read(['name','payload_hash','correlation'])))
+
+    def test_wrong_file(self):
+        self.begin()
+        self.step(HOST)
+        self.assertEqual(self.receive(response(self.send(),company(self.conn))),-1)
+        self.assertEqual(self.c.state,'suspended')
+        self.assertFalse(self.c.verified_company_identity)
+
+    def test_missing_marker(self):
+        self.begin()
+        self.step(HOST)
+        self.assertEqual(self.receive(response(self.send(),'<CompanyRet/>')),-1)
+        self.assertEqual(self.c.state,'suspended')
+
+    def test_conflict(self):
+        self.begin()
+        data = self.step(HOST)
+        self.assertEqual(self.receive(data.replace('34','35')),-1)
+
+    def test_order(self):
+        self.begin()
+        self.send()
+        self.assertFalse(self.send())
+        self.assertEqual(self.c.run_id.state,'failed')
+
+    def test_hresult(self):
+        self.begin()
+        self.send()
+        self.assertEqual(self.receive('','0x80040400'),-1)
+        self.assertEqual(self.call('getLastError'),'SDK transport error')
+
+    def test_error(self):
+        self.begin()
+        self.assertEqual(self.call('connectionError',hresult='error',message='private'),'DONE')
+        self.assertNotIn('private',self.call('getLastError'))
+
+    def test_rejections(self):
+        for kind in ('country','edition','sdk','type','key','status','foreign'):
+            with self.subTest(kind=kind):
+                if self.c.state == 'suspended':
+                    self.c.action_verify()
+                self.begin()
+                if kind == 'foreign':
+                    self.step(HOST)
+                    self.step(company(self.c))
+                    data = response(self.send(),PREFS.replace('USD','EUR'))
+                else:
+                    data = response(self.send(),HOST)
+                    a,b = {'country':('US','CA'),'edition':('Enterprise','Pro'),
+                        'sdk':('SupportedQBXMLVersion','UnknownVersion'),'type':('HostQueryRs','ItemQueryRs'),
+                        'key':(self.session.request_key,uid()),'status':('statusCode="0"','statusCode="999"')}[kind]
+                    data = data.replace(a,b)
+                self.assertEqual(self.receive(data),-1)
+                self.assertEqual(self.c.state,'suspended')
+
+    def test_qwc(self):
+        with self.assertRaises(AccessError):
+            self.as_user(self.c,self.operator)._configuration()
+        config = self.as_user(self.c,self.manager)._configuration()
+        self.assertEqual(config,self.c._configuration())
+        for value in (self.pw,self.c.credential_digest):
+            self.assertNotIn(value.encode(),config)
+        root = xml.parse(config)
+        self.assertEqual(root.findtext('OwnerID'),xml.guid(self.conn.app_owner_id))
+        self.assertNotEqual(self.c.app_file_id,self.conn.app_file_id)
+        self.assertEqual(root.findtext('AppURL'),'https://connector.example.com'+xml.PATH)
+
+    def test_evidence(self):
+        self.c.write(dict(evidence='Review 17',confirmed_open=True))
+        self.c.action_attest()
+        self.begin()
+        self.step(HOST)
+        self.step(company(self.c))
+        self.step(PREFS.replace('<ClosingDate>2020-01-01</ClosingDate>',''))
+        self.assertEqual(self.c.closing_date_source,'manager')
+        today = fields.Date.today()
+        self.c._check_date(today)
+        self.c.write(dict(configured_closing_date=today))
+        for value in (today,today-timedelta(days=1)):
+            with self.assertRaises(ValidationError):
+                self.c._check_date(value)
+        self.c._update(dict(closing_date_verified_at=fields.Datetime.now()-timedelta(hours=2)))
+        with self.assertRaises(ValidationError):
+            self.c._check_date(today+timedelta(days=1))
+
+    def test_xml(self):
+        for soap in xml.SOAP.values():
+            args = dict(strUserName='a&b',strPassword='<x>')
+            data = envelope('authenticate',args,soap)
+            self.assertEqual(xml.decode(data,soap,xml.NS+'authenticate')[1],args)
+            for raw in (data.replace(soap.encode(),b'wrong'),data.replace(b'authenticate',b'write'),
+                        data.replace(b'strPassword',b'strUserName')):
+                with self.assertRaises(ValueError):
+                    xml.decode(raw,soap,xml.NS+'authenticate')
+        for bad in [b'<!DOCTYPE x><x/>',b'<!DOCTYPE x [<!ENTITY a SYSTEM "file:///x">]><x>&a;</x>',
+                    b'<!DOCTYPE x [<!ENTITY a "x"><!ENTITY b "&a;&a;">]><x>&b;</x>',
+                    b'<a>'*40+b'</a>'*40,b'x'*(xml.LIMIT+1),b'<wrong>',b'\xff']:
+            with self.assertRaises((ValueError,X.XMLSyntaxError)):
+                xml.parse(bad)
+        with self.assertRaises(ValueError):
+            xml.query('InvoiceAdd','key','8.0',uid(),100)

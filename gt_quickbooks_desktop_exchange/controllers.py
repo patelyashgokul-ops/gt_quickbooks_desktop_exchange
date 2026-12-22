@@ -20,7 +20,7 @@ class Connector(http.Controller):
             with request.env.cr.savepoint():
                 codec.check(req.mimetype in codec.SOAP and not req.query_string and not req.cookies)
                 codec.check(list(config['db_name'] or []) == [request.env.cr.dbname])
-                codec.check(service._origin() == req.host_url.rstrip('/'))
+                codec.check(service._connector_origin() == req.host_url.rstrip('/'))
                 action = req.headers.get('SOAPAction', '').strip('"')
                 alt = req.mimetype_params.get('action')
                 codec.check(not alt or not action or alt == action)

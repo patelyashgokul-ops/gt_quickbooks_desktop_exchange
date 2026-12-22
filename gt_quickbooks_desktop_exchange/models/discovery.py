@@ -201,8 +201,8 @@ class Connection(models.Model):
         self._event('Enrollment confirmed')
 
     @api.model
-    def _origin(self):
-        origin = self.env['ir.config_parameter'].sudo().get_param('gt_qbd.origin', '')
+    def _connector_origin(self):
+        origin = self.env['ir.config_parameter'].sudo().get_str('gt_qbd.origin', '')
         require(re.fullmatch(r'https://(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,63}', origin)
                 or (config['test_enable'] and re.fullmatch(r'http://(localhost|127\.0\.0\.1):\d+', origin)),
                 'Set gt_qbd.origin to a dedicated HTTPS origin.')
@@ -224,8 +224,8 @@ class Connection(models.Model):
             self._update(dict(app_owner_id=OWNER))
         root = X.Element('QBWCXML')
         for key, value in dict(AppName='Golok '+self.name+' '+self.app_file_id[:8], AppID='',
-            AppURL=self._origin()+codec.PATH, AppDescription='Read-only QuickBooks Desktop discovery',
-            AppSupport=self._origin()+'/odoo', UserName=self.qbwc_username,
+            AppURL=self._connector_origin()+codec.PATH, AppDescription='Read-only QuickBooks Desktop discovery',
+            AppSupport=self._connector_origin()+'/odoo', UserName=self.qbwc_username,
             OwnerID=codec.guid(self.app_owner_id), FileID=codec.guid(self.app_file_id),
             QBType='QBFS', AuthFlags='0x8').items():
             X.SubElement(root, key).text = value
