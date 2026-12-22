@@ -1,0 +1,566 @@
+<odoo>
+    <record id="view_connection_list" model="ir.ui.view">
+        <field name="name">gt.qbd.connection.list</field>
+        <field name="model">gt.qbd.connection</field>
+        <field name="arch" type="xml">
+            <list delete="0" duplicate="0" decoration-danger="state in ['open','failed','uncertain','error','blocked']" decoration-success="state in ['active','approved','verified','completed','resolved']">
+                <field name="name"/>
+                <field name="company_id"/>
+                <field name="qbwc_username"/>
+                <field name="enabled"/>
+                <field name="responsible_user_id"/>
+                <field name="state"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_connection_form" model="ir.ui.view">
+        <field name="name">gt.qbd.connection.form</field>
+        <field name="model">gt.qbd.connection</field>
+        <field name="arch" type="xml">
+            <form delete="0" duplicate="0">
+            <header>
+                <button name="action_rotate" type="object" string="Rotate password" invisible="state == 'archived'" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" confirm="Replace the password and revoke all sessions?"/>
+                <button name="action_suspend" type="object" string="Suspend" invisible="state in ['archived','suspended']" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/>
+                <field name="state" widget="statusbar" readonly="1"/>
+            </header>
+            <sheet><group><group>
+                <field name="name" readonly="0"/>
+                <field name="company_id" readonly="id"/>
+                <field name="qbwc_username" readonly="1"/>
+                <field name="enabled" readonly="1"/>
+                <field name="responsible_user_id" readonly="0"/>
+            </group><group>
+                <field name="expected_company_file" readonly="0"/>
+                <field name="exchange_start_date" readonly="0"/>
+                <field name="configured_closing_date" readonly="0"/>
+                <field name="detected_closing_date" readonly="1"/>
+                <field name="closing_date_verified_at" readonly="1"/>
+                <field name="credential_changed_at" readonly="1"/>
+                <field name="last_verified_at" readonly="1"/>
+                <field name="verified_company_identity" readonly="1"/>
+                <field name="remote_company_country" readonly="1"/>
+                <field name="remote_home_currency" readonly="1"/>
+                <field name="remote_product_name" readonly="1"/>
+                <field name="remote_product_version" readonly="1"/>
+                <field name="connection_uuid" readonly="1"/>
+                <field name="app_owner_id" readonly="1"/>
+                <field name="app_file_id" readonly="1"/>
+                <field name="notes" readonly="0"/>
+            </group></group>
+
+            </sheet></form>
+        </field>
+    </record>
+    <record id="view_connection_search" model="ir.ui.view">
+        <field name="name">gt.qbd.connection.search</field>
+        <field name="model">gt.qbd.connection</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="company_id"/>
+                <field name="state"/>
+                <filter name="attention" string="Needs attention" domain="[('state','in',['draft','awaiting_verification','suspended','error','open','investigating','invalid','uncertain','blocked','failed','completed_with_exceptions'])]"/>
+                <filter name="group_company_id" string="Company" context="{'group_by':'company_id'}"/>
+                <filter name="group_state" string="State" context="{'group_by':'state'}"/>
+            </search>
+        </field>
+    </record>
+    <record id="view_mapping_list" model="ir.ui.view">
+        <field name="name">gt.qbd.mapping.list</field>
+        <field name="model">gt.qbd.mapping</field>
+        <field name="arch" type="xml">
+            <list delete="0" duplicate="0" decoration-danger="state in ['open','failed','uncertain','error','blocked']" decoration-success="state in ['active','approved','verified','completed','resolved']">
+                <field name="company_id"/>
+                <field name="connection_id"/>
+                <field name="mapping_type"/>
+                <field name="remote_record_id"/>
+                <field name="state"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_mapping_form" model="ir.ui.view">
+        <field name="name">gt.qbd.mapping.form</field>
+        <field name="model">gt.qbd.mapping</field>
+        <field name="arch" type="xml">
+            <form delete="0" duplicate="0">
+            <header>
+                <button name="action_approve" type="object" string="Approve" invisible="state != 'draft'" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/>
+                <field name="state" widget="statusbar" readonly="1"/>
+            </header>
+            <sheet><group><group>
+                <field name="company_id" readonly="id"/>
+                <field name="connection_id" readonly="state != 'draft'" domain="[('company_id','=',company_id)]"/>
+                <field name="mapping_type" readonly="state != 'draft'"/>
+                <field name="remote_record_id" readonly="state != 'draft'" domain="[('connection_id','=',connection_id),('remote_active','=',True)]" options="{'no_create':True}"/>
+            </group><group>
+                <field name="partner_id" readonly="state != 'draft'" invisible="mapping_type not in ['customer']" options="{'no_create':True}"/>
+                <field name="product_id" readonly="state != 'draft'" invisible="mapping_type not in ['item']" options="{'no_create':True}"/>
+                <field name="account_id" readonly="state != 'draft'" invisible="mapping_type not in ['receivable_account','deposit_account']" options="{'no_create':True}"/>
+                <field name="tax_id" readonly="state != 'draft'" invisible="mapping_type not in ['tax_item','tax_code']" options="{'no_create':True}"/>
+                <field name="method_id" readonly="state != 'draft'" invisible="mapping_type not in ['payment_method']" options="{'no_create':True}"/>
+                <field name="term_id" readonly="state != 'draft'" invisible="mapping_type not in ['payment_term']" options="{'no_create':True}"/>
+                <field name="validated_by" readonly="1"/>
+                <field name="validated_at" readonly="1"/>
+            </group></group>
+
+            </sheet></form>
+        </field>
+    </record>
+    <record id="view_mapping_search" model="ir.ui.view">
+        <field name="name">gt.qbd.mapping.search</field>
+        <field name="model">gt.qbd.mapping</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="company_id"/>
+                <field name="connection_id"/>
+                <field name="state"/>
+                <filter name="attention" string="Needs attention" domain="[('state','in',['draft','awaiting_verification','suspended','error','open','investigating','invalid','uncertain','blocked','failed','completed_with_exceptions'])]"/>
+                <filter name="group_company_id" string="Company" context="{'group_by':'company_id'}"/>
+                <filter name="group_connection_id" string="Connection" context="{'group_by':'connection_id'}"/>
+                <filter name="group_state" string="State" context="{'group_by':'state'}"/>
+            </search>
+        </field>
+    </record>
+    <record id="view_batch_list" model="ir.ui.view">
+        <field name="name">gt.qbd.batch.list</field>
+        <field name="model">gt.qbd.batch</field>
+        <field name="arch" type="xml">
+            <list delete="0" duplicate="0" create="0" edit="0" decoration-danger="state in ['open','failed','uncertain','error','blocked']" decoration-success="state in ['active','approved','verified','completed','resolved']">
+                <field name="name"/>
+                <field name="company_id"/>
+                <field name="connection_id"/>
+                <field name="document_type"/>
+                <field name="total_count"/>
+                <field name="pending_count"/>
+                <field name="completed_count"/>
+                <field name="blocked_count"/>
+                <field name="failed_count"/>
+                <field name="uncertain_count"/>
+                <field name="state"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_batch_form" model="ir.ui.view">
+        <field name="name">gt.qbd.batch.form</field>
+        <field name="model">gt.qbd.batch</field>
+        <field name="arch" type="xml">
+            <form delete="0" duplicate="0" create="0" edit="0">
+            <header>
+
+                <field name="state" widget="statusbar" readonly="1"/>
+            </header>
+            <sheet><group><group>
+                <field name="name" readonly="1"/>
+                <field name="company_id" readonly="1"/>
+                <field name="connection_id" readonly="1" domain="[('company_id','=',company_id)]"/>
+                <field name="document_type" readonly="1"/>
+                <field name="total_count" readonly="1"/>
+                <field name="pending_count" readonly="1"/>
+                <field name="completed_count" readonly="1"/>
+                <field name="blocked_count" readonly="1"/>
+                <field name="failed_count" readonly="1"/>
+                <field name="uncertain_count" readonly="1"/>
+            </group><group>
+                <field name="requested_by" readonly="1"/>
+                <field name="requested_at" readonly="1"/>
+                <field name="currency_id" readonly="1"/>
+            </group></group>
+                <field name="job_ids" readonly="1"/>
+            </sheet></form>
+        </field>
+    </record>
+    <record id="view_batch_search" model="ir.ui.view">
+        <field name="name">gt.qbd.batch.search</field>
+        <field name="model">gt.qbd.batch</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="company_id"/>
+                <field name="connection_id"/>
+                <field name="state"/>
+                <filter name="attention" string="Needs attention" domain="[('state','in',['draft','awaiting_verification','suspended','error','open','investigating','invalid','uncertain','blocked','failed','completed_with_exceptions'])]"/>
+                <filter name="group_company_id" string="Company" context="{'group_by':'company_id'}"/>
+                <filter name="group_connection_id" string="Connection" context="{'group_by':'connection_id'}"/>
+                <filter name="group_state" string="State" context="{'group_by':'state'}"/>
+            </search>
+        </field>
+    </record>
+    <record id="view_job_list" model="ir.ui.view">
+        <field name="name">gt.qbd.job.list</field>
+        <field name="model">gt.qbd.job</field>
+        <field name="arch" type="xml">
+            <list delete="0" duplicate="0" create="0" edit="0" decoration-danger="state in ['open','failed','uncertain','error','blocked']" decoration-success="state in ['active','approved','verified','completed','resolved']">
+                <field name="job_uuid"/>
+                <field name="company_id"/>
+                <field name="connection_id"/>
+                <field name="batch_id"/>
+                <field name="document_type"/>
+                <field name="move_id"/>
+                <field name="payment_id"/>
+                <field name="attempt_count"/>
+                <field name="state"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_job_form" model="ir.ui.view">
+        <field name="name">gt.qbd.job.form</field>
+        <field name="model">gt.qbd.job</field>
+        <field name="arch" type="xml">
+            <form delete="0" duplicate="0" create="0" edit="0">
+            <header>
+                <button name="action_retry" type="object" string="Retry confirmed unsent" invisible="state != 'retryable'" groups="gt_quickbooks_desktop_exchange.group_qbd_operator"/>
+                <field name="state" widget="statusbar" readonly="1"/>
+            </header>
+            <sheet><group><group>
+                <field name="job_uuid" readonly="1"/>
+                <field name="company_id" readonly="1"/>
+                <field name="connection_id" readonly="1" domain="[('company_id','=',company_id)]"/>
+                <field name="batch_id" readonly="1"/>
+                <field name="document_type" readonly="1"/>
+                <field name="move_id" readonly="1"/>
+                <field name="payment_id" readonly="1"/>
+                <field name="attempt_count" readonly="1"/>
+            </group><group>
+                <field name="operation" readonly="1"/>
+                <field name="requested_by" readonly="1"/>
+                <field name="requested_at" readonly="1"/>
+                <field name="idempotency_key" readonly="1"/>
+                <field name="dependency_job_id" readonly="1"/>
+                <field name="source_fingerprint" readonly="1"/>
+                <field name="snapshot_hash" readonly="1"/>
+                <field name="dispatched_at" readonly="1"/>
+                <field name="acknowledged_at" readonly="1"/>
+                <field name="verified_at" readonly="1"/>
+                <field name="binding_id" readonly="1"/>
+            </group></group>
+                <field name="attempt_ids" readonly="1"/>
+            </sheet></form>
+        </field>
+    </record>
+    <record id="view_job_search" model="ir.ui.view">
+        <field name="name">gt.qbd.job.search</field>
+        <field name="model">gt.qbd.job</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="job_uuid"/>
+                <field name="company_id"/>
+                <field name="connection_id"/>
+                <field name="state"/>
+                <filter name="attention" string="Needs attention" domain="[('state','in',['draft','awaiting_verification','suspended','error','open','investigating','invalid','uncertain','blocked','failed','completed_with_exceptions'])]"/>
+                <filter name="group_company_id" string="Company" context="{'group_by':'company_id'}"/>
+                <filter name="group_connection_id" string="Connection" context="{'group_by':'connection_id'}"/>
+                <filter name="group_state" string="State" context="{'group_by':'state'}"/>
+            </search>
+        </field>
+    </record>
+    <record id="view_exception_list" model="ir.ui.view">
+        <field name="name">gt.qbd.exception.list</field>
+        <field name="model">gt.qbd.exception</field>
+        <field name="arch" type="xml">
+            <list delete="0" duplicate="0" create="0" decoration-danger="state in ['open','failed','uncertain','error','blocked']" decoration-success="state in ['active','approved','verified','completed','resolved']">
+                <field name="exception_type"/>
+                <field name="company_id"/>
+                <field name="connection_id"/>
+                <field name="job_id"/>
+                <field name="responsible_user_id"/>
+                <field name="detected_at"/>
+                <field name="state"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_exception_form" model="ir.ui.view">
+        <field name="name">gt.qbd.exception.form</field>
+        <field name="model">gt.qbd.exception</field>
+        <field name="arch" type="xml">
+            <form delete="0" duplicate="0" create="0">
+            <header>
+                <button name="action_investigate" type="object" string="Investigate" invisible="state != 'open'" groups="gt_quickbooks_desktop_exchange.group_qbd_operator"/>
+                <button name="action_resolve" type="object" string="Resolve" invisible="state == 'resolved'" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/>
+                <field name="state" widget="statusbar" readonly="1"/>
+            </header>
+            <sheet><group><group>
+                <field name="exception_type" readonly="1"/>
+                <field name="company_id" readonly="1"/>
+                <field name="connection_id" readonly="1" domain="[('company_id','=',company_id)]"/>
+                <field name="job_id" readonly="1"/>
+                <field name="responsible_user_id" readonly="state == 'resolved'"/>
+                <field name="detected_at" readonly="1"/>
+            </group><group>
+                <field name="batch_id" readonly="1"/>
+                <field name="resolution_reason" readonly="state == 'resolved'"/>
+                <field name="evidence_reference" readonly="state == 'resolved'"/>
+                <field name="resolved_by" readonly="1"/>
+                <field name="resolved_at" readonly="1"/>
+            </group></group>
+
+            </sheet></form>
+        </field>
+    </record>
+    <record id="view_exception_search" model="ir.ui.view">
+        <field name="name">gt.qbd.exception.search</field>
+        <field name="model">gt.qbd.exception</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="exception_type"/>
+                <field name="company_id"/>
+                <field name="connection_id"/>
+                <field name="state"/>
+                <filter name="attention" string="Needs attention" domain="[('state','in',['draft','awaiting_verification','suspended','error','open','investigating','invalid','uncertain','blocked','failed','completed_with_exceptions'])]"/>
+                <filter name="group_company_id" string="Company" context="{'group_by':'company_id'}"/>
+                <filter name="group_connection_id" string="Connection" context="{'group_by':'connection_id'}"/>
+                <filter name="group_state" string="State" context="{'group_by':'state'}"/>
+            </search>
+        </field>
+    </record>
+    <record id="view_attempt_list" model="ir.ui.view">
+        <field name="name">gt.qbd.attempt.list</field>
+        <field name="model">gt.qbd.attempt</field>
+        <field name="arch" type="xml">
+            <list delete="0" duplicate="0" create="0" edit="0">
+                <field name="request_identifier"/>
+                <field name="company_id"/>
+                <field name="connection_id"/>
+                <field name="job_id"/>
+                <field name="attempt_number"/>
+                <field name="result"/>
+                <field name="started_at"/>
+                <field name="finished_at"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_attempt_form" model="ir.ui.view">
+        <field name="name">gt.qbd.attempt.form</field>
+        <field name="model">gt.qbd.attempt</field>
+        <field name="arch" type="xml">
+            <form delete="0" duplicate="0" create="0" edit="0">
+
+            <sheet><group><group>
+                <field name="request_identifier" readonly="1"/>
+                <field name="company_id" readonly="1"/>
+                <field name="connection_id" readonly="1" domain="[('company_id','=',company_id)]"/>
+                <field name="job_id" readonly="1"/>
+                <field name="attempt_number" readonly="1"/>
+                <field name="result" readonly="1"/>
+                <field name="started_at" readonly="1"/>
+                <field name="finished_at" readonly="1"/>
+            </group><group>
+                <field name="recovery_identifier" readonly="1"/>
+                <field name="request_hash" readonly="1"/>
+                <field name="response_hash" readonly="1"/>
+            </group></group>
+
+            </sheet></form>
+        </field>
+    </record>
+    <record id="view_attempt_search" model="ir.ui.view">
+        <field name="name">gt.qbd.attempt.search</field>
+        <field name="model">gt.qbd.attempt</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="request_identifier"/>
+                <field name="company_id"/>
+                <field name="connection_id"/>
+                <field name="result"/>
+
+                <filter name="group_company_id" string="Company" context="{'group_by':'company_id'}"/>
+                <filter name="group_connection_id" string="Connection" context="{'group_by':'connection_id'}"/>
+                <filter name="group_result" string="Result" context="{'group_by':'result'}"/>
+            </search>
+        </field>
+    </record>
+    <record id="view_binding_list" model="ir.ui.view">
+        <field name="name">gt.qbd.binding.list</field>
+        <field name="model">gt.qbd.binding</field>
+        <field name="arch" type="xml">
+            <list delete="0" duplicate="0" create="0" edit="0">
+                <field name="remote_txn_id"/>
+                <field name="company_id"/>
+                <field name="connection_id"/>
+                <field name="move_id"/>
+                <field name="payment_id"/>
+                <field name="verification_state"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_binding_form" model="ir.ui.view">
+        <field name="name">gt.qbd.binding.form</field>
+        <field name="model">gt.qbd.binding</field>
+        <field name="arch" type="xml">
+            <form delete="0" duplicate="0" create="0" edit="0">
+
+            <sheet><group><group>
+                <field name="remote_txn_id" readonly="1"/>
+                <field name="company_id" readonly="1"/>
+                <field name="connection_id" readonly="1" domain="[('company_id','=',company_id)]"/>
+                <field name="move_id" readonly="1"/>
+                <field name="payment_id" readonly="1"/>
+                <field name="verification_state" readonly="1"/>
+            </group><group>
+                <field name="local_document_uuid" readonly="1"/>
+                <field name="source_fingerprint" readonly="1"/>
+                <field name="acknowledged_at" readonly="1"/>
+                <field name="last_verified_at" readonly="1"/>
+            </group></group>
+
+            </sheet></form>
+        </field>
+    </record>
+    <record id="view_binding_search" model="ir.ui.view">
+        <field name="name">gt.qbd.binding.search</field>
+        <field name="model">gt.qbd.binding</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="remote_txn_id"/>
+                <field name="company_id"/>
+                <field name="connection_id"/>
+                <field name="verification_state"/>
+
+                <filter name="group_company_id" string="Company" context="{'group_by':'company_id'}"/>
+                <filter name="group_connection_id" string="Connection" context="{'group_by':'connection_id'}"/>
+                <filter name="group_verification_state" string="Verification state" context="{'group_by':'verification_state'}"/>
+            </search>
+        </field>
+    </record>
+    <record id="view_remote_record_list" model="ir.ui.view">
+        <field name="name">gt.qbd.remote.record.list</field>
+        <field name="model">gt.qbd.remote.record</field>
+        <field name="arch" type="xml">
+            <list delete="0" duplicate="0" create="0" edit="0">
+                <field name="remote_full_name"/>
+                <field name="company_id"/>
+                <field name="connection_id"/>
+                <field name="record_type"/>
+                <field name="remote_list_id"/>
+                <field name="remote_active"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_remote_record_form" model="ir.ui.view">
+        <field name="name">gt.qbd.remote.record.form</field>
+        <field name="model">gt.qbd.remote.record</field>
+        <field name="arch" type="xml">
+            <form delete="0" duplicate="0" create="0" edit="0">
+
+            <sheet><group><group>
+                <field name="remote_full_name" readonly="1"/>
+                <field name="company_id" readonly="1"/>
+                <field name="connection_id" readonly="1" domain="[('company_id','=',company_id)]"/>
+                <field name="record_type" readonly="1"/>
+                <field name="remote_list_id" readonly="1"/>
+                <field name="remote_active" readonly="1"/>
+            </group><group>
+                <field name="remote_edit_sequence" readonly="1"/>
+                <field name="last_verified_at" readonly="1"/>
+                <field name="metadata" readonly="1"/>
+            </group></group>
+
+            </sheet></form>
+        </field>
+    </record>
+    <record id="view_remote_record_search" model="ir.ui.view">
+        <field name="name">gt.qbd.remote.record.search</field>
+        <field name="model">gt.qbd.remote.record</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="remote_full_name"/>
+                <field name="company_id"/>
+                <field name="connection_id"/>
+                <field name="record_type"/>
+
+                <filter name="group_company_id" string="Company" context="{'group_by':'company_id'}"/>
+                <filter name="group_connection_id" string="Connection" context="{'group_by':'connection_id'}"/>
+                <filter name="group_record_type" string="Record type" context="{'group_by':'record_type'}"/>
+            </search>
+        </field>
+    </record>
+    <menuitem id="root" name="QuickBooks Exchange" sequence="25" groups="gt_quickbooks_desktop_exchange.group_qbd_viewer" />
+    <menuitem id="exchange" name="Exchange" sequence="26" parent="root" />
+    <menuitem id="issues" name="Exceptions" sequence="27" parent="root" />
+    <menuitem id="config" name="Configuration" sequence="28" parent="root" />
+    <record id="action_29" model="ir.actions.act_window">
+        <field name="name">Exchange Queue</field>
+        <field name="res_model">gt.qbd.job</field>
+        <field name="view_mode">list,form</field>
+
+        <field name="help" type="html"><p>No records for the selected companies.</p></field>
+    </record>
+    <menuitem id="menu_action_29" name="Exchange Queue" sequence="30" parent="exchange" action="action_29"/>
+    <record id="action_31" model="ir.actions.act_window">
+        <field name="name">Exchange Batches</field>
+        <field name="res_model">gt.qbd.batch</field>
+        <field name="view_mode">list,form</field>
+
+        <field name="help" type="html"><p>No records for the selected companies.</p></field>
+    </record>
+    <menuitem id="menu_action_31" name="Exchange Batches" sequence="32" parent="exchange" action="action_31"/>
+    <record id="action_33" model="ir.actions.act_window">
+        <field name="name">Exceptions</field>
+        <field name="res_model">gt.qbd.exception</field>
+        <field name="view_mode">list,form</field>
+
+        <field name="help" type="html"><p>No records for the selected companies.</p></field>
+    </record>
+    <menuitem id="menu_action_33" name="Exceptions" sequence="34" parent="issues" action="action_33"/>
+    <record id="action_35" model="ir.actions.act_window">
+        <field name="name">Connections</field>
+        <field name="res_model">gt.qbd.connection</field>
+        <field name="view_mode">list,form</field>
+
+        <field name="help" type="html"><p>Configure a company connection. Live verification is unavailable in this phase.</p></field>
+    </record>
+    <menuitem id="menu_action_35" name="Connections" sequence="36" parent="config" action="action_35"/>
+    <record id="action_37" model="ir.actions.act_window">
+        <field name="name">Customer Mapping</field>
+        <field name="res_model">gt.qbd.mapping</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('mapping_type','in',["customer"])]</field>
+        <field name="context">{'default_mapping_type':'customer'}</field>
+        <field name="help" type="html"><p>Mappings require verified references from future Desktop discovery.</p></field>
+    </record>
+    <menuitem id="menu_action_37" name="Customer Mapping" sequence="38" parent="config" action="action_37"/>
+    <record id="action_39" model="ir.actions.act_window">
+        <field name="name">Item Mapping</field>
+        <field name="res_model">gt.qbd.mapping</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('mapping_type','in',["item"])]</field>
+        <field name="context">{'default_mapping_type':'item'}</field>
+        <field name="help" type="html"><p>Mappings require verified references from future Desktop discovery.</p></field>
+    </record>
+    <menuitem id="menu_action_39" name="Item Mapping" sequence="40" parent="config" action="action_39"/>
+    <record id="action_41" model="ir.actions.act_window">
+        <field name="name">Account Mapping</field>
+        <field name="res_model">gt.qbd.mapping</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('mapping_type','in',["receivable_account","deposit_account"])]</field>
+        <field name="context">{'default_mapping_type':'receivable_account'}</field>
+        <field name="help" type="html"><p>Mappings require verified references from future Desktop discovery.</p></field>
+    </record>
+    <menuitem id="menu_action_41" name="Account Mapping" sequence="42" parent="config" action="action_41"/>
+    <record id="action_43" model="ir.actions.act_window">
+        <field name="name">Tax Mapping</field>
+        <field name="res_model">gt.qbd.mapping</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('mapping_type','in',["tax_item","tax_code"])]</field>
+        <field name="context">{'default_mapping_type':'tax_item'}</field>
+        <field name="help" type="html"><p>Mappings require verified references from future Desktop discovery.</p></field>
+    </record>
+    <menuitem id="menu_action_43" name="Tax Mapping" sequence="44" parent="config" action="action_43"/>
+    <record id="action_45" model="ir.actions.act_window">
+        <field name="name">Payment Mapping</field>
+        <field name="res_model">gt.qbd.mapping</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('mapping_type','in',["payment_method"])]</field>
+        <field name="context">{'default_mapping_type':'payment_method'}</field>
+        <field name="help" type="html"><p>Mappings require verified references from future Desktop discovery.</p></field>
+    </record>
+    <menuitem id="menu_action_45" name="Payment Mapping" sequence="46" parent="config" action="action_45"/>
+    <record id="action_47" model="ir.actions.act_window">
+        <field name="name">Payment Terms Mapping</field>
+        <field name="res_model">gt.qbd.mapping</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('mapping_type','in',["payment_term"])]</field>
+        <field name="context">{'default_mapping_type':'payment_term'}</field>
+        <field name="help" type="html"><p>Mappings require verified references from future Desktop discovery.</p></field>
+    </record>
+    <menuitem id="menu_action_47" name="Payment Terms Mapping" sequence="48" parent="config" action="action_47"/>
+</odoo>

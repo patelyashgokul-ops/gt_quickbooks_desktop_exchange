@@ -1,0 +1,12 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+read_0,Read connection,model_gt_qbd_connection,group_qbd_viewer,1,0,0,0
+manage_0,Manage connection,model_gt_qbd_connection,group_qbd_manager,1,1,1,0
+read_1,Read mapping,model_gt_qbd_mapping,group_qbd_viewer,1,0,0,0
+manage_1,Manage mapping,model_gt_qbd_mapping,group_qbd_manager,1,1,1,0
+read_2,Read remote.record,model_gt_qbd_remote_record,group_qbd_viewer,1,0,0,0
+read_3,Read batch,model_gt_qbd_batch,group_qbd_viewer,1,0,0,0
+read_4,Read job,model_gt_qbd_job,group_qbd_viewer,1,0,0,0
+read_5,Read attempt,model_gt_qbd_attempt,group_qbd_viewer,1,0,0,0
+read_6,Read binding,model_gt_qbd_binding,group_qbd_viewer,1,0,0,0
+read_7,Read exception,model_gt_qbd_exception,group_qbd_viewer,1,0,0,0
+manage_7,Manage exception,model_gt_qbd_exception,group_qbd_manager,1,1,0,0
