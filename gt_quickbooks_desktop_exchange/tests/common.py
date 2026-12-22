@@ -8,6 +8,7 @@ from ..models.foundation import PREFIX, digest
 
 class ExchangeCase(AccountTestInvoicingCommon):
     country_code = 'US'
+    chart_template = 'generic_coa'
 
     @classmethod
     def setUpClass(cls):
@@ -65,3 +66,4 @@ class ExchangeCase(AccountTestInvoicingCommon):
         job = self.enqueue()
         job._claim()._finish('communication_error')
         return job, self.env['gt.qbd.exception'].search([('job_id', '=', job.id)])
+
