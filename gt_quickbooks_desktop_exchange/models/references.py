@@ -7,6 +7,7 @@ TYPES = {
     'customer': ('partner_id', 'customer'),
     'item': ('product_id', 'item'),
     'receivable_account': ('account_id', 'account'),
+    'revenue_account': ('account_id', 'account'),
     'deposit_account': ('account_id', 'account'),
     'tax_item': ('tax_id', 'sales_tax_item'),
     'tax_code': ('tax_id', 'sales_tax_code'),
@@ -104,7 +105,8 @@ class Mapping(models.Model):
             require(remote.connection_id == row.connection_id and remote.record_type == category
                     and remote.remote_active and remote.last_verified_at, 'Incompatible Desktop reference.')
             if key == 'account_id':
-                kind = 'asset_receivable' if row.mapping_type == 'receivable_account' else 'asset_cash'
+                kind = {'receivable_account': 'asset_receivable', 'revenue_account': 'income',
+                        'deposit_account': 'asset_cash'}[row.mapping_type]
                 require(company in local.company_ids and local.account_type == kind, 'Wrong account type or company.')
             else:
                 require(not local.company_id or local.company_id == company, 'Local company mismatch.')
@@ -167,10 +169,11 @@ class Mapping(models.Model):
             require(account and c._fresh(account.last_verified_at) and (account.details or {}).get('AccountType') == 'Income',
                     'INCOME - Verify the item income account.')
         elif self.account_id:
-            target = 'Bank' if self.mapping_type == 'deposit_account' else 'AccountsReceivable'
+            target = {'receivable_account': 'AccountsReceivable', 'revenue_account': 'Income',
+                      'deposit_account': 'Bank'}[self.mapping_type]
             require(kind == 'AccountRet' and info.get('AccountType') == target and not info.get('SpecialAccountType')
                     and (not local.currency_id or local.currency_id.name == 'USD'),
-                    'ACCOUNT - Require ordinary USD bank or receivables account.')
+                    'ACCOUNT - Require ordinary USD bank, income or receivables account.')
         elif self.tax_id:
             require(c.sales_tax and local.company_id == c.company_id and local.type_tax_use == 'sale'
                     and local.amount_type == 'percent' and not local.price_include and local.amount >= 0,

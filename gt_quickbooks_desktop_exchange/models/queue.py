@@ -26,7 +26,7 @@ class Document(models.AbstractModel):
     _inherit = 'gt.qbd.scoped'
 
     document_type = fields.Selection(DOCUMENTS, required=True)
-    move_id = fields.Many2one('account.move', ondelete='restrict', check_company=True)
+    move_id = fields.Many2one('account.move', index=True, ondelete='restrict', check_company=True)
     payment_id = fields.Many2one('account.payment', ondelete='restrict', check_company=True)
     source_fingerprint = fields.Char(required=True)
 
@@ -202,7 +202,9 @@ class Job(models.Model):
         self._lock()
         require(target in TRANSITIONS[self.state], 'Unsafe job transition.')
         if target == 'queued' and self.dependency_job_id:
-            require(self.dependency_job_id.state == 'verified', 'Dependency not verified.')
+            require(self.dependency_job_id.state == 'verified' and (not self.dependency_job_id.sudo().snapshot_payload or
+                    not self.dependency_job_id.sudo().snapshot_payload.get('invoice_version') or
+                    self.dependency_job_id._payment_identity()), 'Dependency not verified.')
         if target in ('acknowledged', 'verified'):
             require(values.get('binding_id') or self.binding_id, 'Missing acknowledgement.')
         self._update(dict(values, state=target))
@@ -218,7 +220,7 @@ class Job(models.Model):
         connection = self.connection_id
         connection._lock()
         self._lock()
-        require(connection.enabled and self.state == 'queued', 'Operation unavailable.')
+        require(not self.financial and connection.enabled and self.state == 'queued', 'Operation unavailable.')
         doc = self.move_id or self.payment_id
         doc.check_access('read')
         doc._check_company()

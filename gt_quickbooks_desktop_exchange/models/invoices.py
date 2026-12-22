@@ -1,0 +1,267 @@
+
+from odoo import api, fields, models
+from odoo.exceptions import ValidationError
+
+from . import preflight
+from .foundation import PREFIX, require, choices
+from .discovery import now
+from ..invoice_xml import decimal
+
+# Release interlock. Only the test suite replaces this in memory.
+DEVICE_VERIFIED = False
+
+
+class Connection(models.Model):
+    _inherit = 'gt.qbd.connection'
+
+    approved_by = fields.Many2one('res.users', readonly=True)
+    approved_at = fields.Datetime(readonly=True)
+    invoice_ready = fields.Boolean(compute='_readiness')
+    discovery_ready = fields.Boolean(compute='_readiness')
+
+    def _readiness(self):
+        for c in self:
+            c.discovery_ready = bool(c.enabled and c.sudo().credential_digest)
+            c.invoice_ready = bool(DEVICE_VERIFIED and c._authorized_invoice())
+
+    def _authorized_invoice(self):
+        return (self.enabled and self.active and self.verified_company_identity and self.exchange_start_date
+                and self.approved_at and self.approved_by.active and self.sudo().credential_digest
+                and self.remote_home_currency == 'USD' and self.negotiated_qbxml_version == '13.0'
+                and self.remote_product_version == '24.0' and self.remote_product_name == 'Enterprise'
+                and self._fresh(self.last_verified_at) and self._fresh(self.last_refresh)
+                and self._fresh(self.closing_date_verified_at))
+
+    def action_approve_invoices(self):
+        self._authorize()
+        self._lock()
+        require(self.exchange_start_date and self.responsible_user_id and self.enabled
+                and self.run_id.state == 'completed' and self._fresh(self.last_refresh)
+                and self._fresh(self.closing_date_verified_at) and self._fresh(self.last_verified_at)
+                and self.negotiated_qbxml_version == '13.0', 'Set start, owner and refresh US masters.')
+        self._update(dict(approved_at=now(), approved_by=self.env.uid))
+        self._event('Approved invoice access and cutover '+str(self.exchange_start_date))
+
+    def action_disable_invoices(self):
+        self._authorize()
+        self._lock()
+        self._update(dict(approved_at=False, approved_by=False))
+        self._event('Suspended invoice writes')
+
+    def _before_edit(self, vals):
+        super()._before_edit(vals)
+        if vals.keys() & {'exchange_start_date','responsible_user_id','expected_name','expected_company_file'}:
+            self._update(dict(approved_at=False, approved_by=False))
+
+    def _interrupt(self, reason, request_key=None):
+        job = self.sudo().run_id.invoice_job_id
+        if job and self.run_id.state == 'running':
+            job._interrupted()
+        super()._interrupt(reason, request_key)
+
+    @api.model
+    def _expire_financial(self):
+        for c in self.sudo().search([('run_id.scope','=','invoices'), ('run_id.state','=','running')]):
+            c._lock()
+            if c.run_id.state == 'running' and c.run_id.scope == 'invoices' and not c._live():
+                c._interrupt('Session expired')
+
+
+class Run(models.Model):
+    _inherit = 'gt.qbd.run'
+
+    invoice_job_id = fields.Many2one('gt.qbd.job', check_company=True, ondelete='restrict')
+    purpose = fields.Char()
+    candidate_txn = fields.Char()
+
+
+class Move(models.Model):
+    _inherit = 'account.move'
+
+    qbd_jobs = fields.One2many('gt.qbd.job', 'move_id', groups=PREFIX+'viewer')
+
+    def action_qbd_history(self):
+        self.check_access('read')
+        return dict(type='ir.actions.act_window', name='Invoice exchange history',
+                    res_model='gt.qbd.job', view_mode='list,form', domain=[('move_id','in',self.ids)])
+
+    def action_qbd_preflight(self):
+        self.check_access('read')
+        require(self and len(self.company_id)==1, 'Select invoices from one company.')
+        c = self.env['gt.qbd.connection'].search([('company_id','=',self.company_id.id),('enabled','=',True)])
+        require(c, 'Activate a verified connection first.')
+        c._authorize('operator')
+        wizard = self.env['gt.qbd.preflight'].create(dict(connection_id=c.id,
+            move_ids=[fields.Command.set(self.ids)]))
+        return wizard.action_validate()
+
+
+class Preflight(models.TransientModel):
+    _name = 'gt.qbd.preflight'
+    _description = 'QuickBooks invoice preflight'
+
+    connection_id = fields.Many2one('gt.qbd.connection', required=True)
+    move_ids = fields.Many2many('account.move', required=True)
+    report = fields.Text(readonly=True)
+    summary = fields.Char(readonly=True)
+    eligible = fields.Integer(readonly=True)
+
+    def action_validate(self):
+        return self._evaluate(False)
+
+    def action_queue(self):
+        return self._evaluate(True)
+
+    def _evaluate(self, queue):
+        self.ensure_one()
+        self.check_access('write')
+        c = self.connection_id
+        c._authorize('operator')
+        c._lock()
+        moves = self.move_ids.exists().sorted('id')
+        moves.check_access('read')
+        require(moves and moves.company_id == c.company_id, 'Select one authorized company.')
+        if queue:
+            require(DEVICE_VERIFIED, 'Live invoice dispatch disabled pending Desktop qualification.')
+            moves.lock_for_update()
+            moves.invalidate_recordset()
+        maps = preflight.catalogue(c)
+        jobs = {j.move_id.id:j for j in self.env['gt.qbd.job'].search([
+            ('connection_id','=',c.id), ('move_id','in',moves.ids)])}
+        bound = self.env['gt.qbd.binding'].search([('connection_id','=',c.id),
+            ('move_id','in',moves.ids)]).move_id
+        ready, report = [], []
+        counts = dict(blocked=0, already_exported=0, uncertain=0, requires_review=0)
+        for move in moves:
+            job = jobs.get(move.id)
+            if job or move in bound:
+                status = 'already_exported' if move in bound else (
+                    'uncertain' if job.state in ('uncertain','in_flight') else 'requires_review')
+                reason = job.state if job else 'bound'
+                if job:
+                    job.sudo()._diverged()
+            else:
+                try:
+                    data = preflight.inspect(c, move, maps)
+                    ready.append((move, data))
+                    status = 'eligible'
+                    reason = ('remote checks pending · {TxnDate} to {DueDate} · customer {CustomerRef} · '
+                              'AR {ARAccountRef} · taxable {taxable} · exempt {exempt} · tax {SalesTaxTotal} · '
+                              'USD {original}').format(**data)
+                    reason += ''.join('\n    {ItemRef} → {income} · {Quantity} × {Rate} · {SalesTaxCodeRef}'
+                                      .format(**line) for line in data['lines'])
+                except (ValueError, ArithmeticError, ValidationError) as exc:
+                    status = 'blocked'
+                    reason = str(exc) if isinstance(exc, ValidationError) else 'PRECISION - Invalid amount.'
+            if status != 'eligible':
+                counts[status] += 1
+            report.append(f'{move.display_name} · {status} · {reason}')
+            c._event('Preflight '+status, str(move.id))
+        totals = [sum(decimal(d[k]) for _,d in ready) for k in ('Subtotal','SalesTaxTotal','original')]
+        self.write(dict(report='\n'.join(report), eligible=len(ready),
+            summary=(f'{len(moves)} selected · {len(ready)} eligible · {counts["blocked"]} blocked · '
+                     f'{counts["already_exported"]} exported · {counts["uncertain"]} uncertain · '
+                     f'{counts["requires_review"]} review · USD {totals[0]} + {totals[1]} = {totals[2]}')))
+        if not queue or not ready:
+            return dict(type='ir.actions.act_window', res_model=self._name, res_id=self.id,
+                        target='new', view_mode='form', name='QuickBooks preflight')
+        batch = self.env['gt.qbd.batch'].sudo()._insert(dict(company_id=c.company_id.id, connection_id=c.id,
+            requested_by=self.env.uid, document_type='customer_invoice')).with_env(self.env)
+        for move, data in ready:
+            job = self.env['gt.qbd.job']._enqueue(c, move, batch,
+                mappings=self.env['gt.qbd.mapping'].browse(list(map(int, data['mappings']))))
+            job.sudo()._update(dict(snapshot_payload=data, snapshot_hash=preflight.checksum(data),
+                source_fingerprint=data['source'], financial=True, expected=float(data['original']),
+                untaxed=float(data['Subtotal']), tax=float(data['SalesTaxTotal']),
+                recovery=job.job_uuid.replace('-', '')[:23]))
+            c._event('Invoice queued', job.job_uuid, job.snapshot_hash)
+        batch.job_ids.sorted('id')[0]._schedule('Reference')
+        return dict(type='ir.actions.act_window', res_model=batch._name, res_id=batch.id, view_mode='form')
+
+
+class InvoiceJob(models.Model):
+    _inherit = 'gt.qbd.job'
+
+    financial = fields.Boolean(index=True)
+    recovery = fields.Char()
+    _recovery_unique = models.Constraint('UNIQUE(recovery)')
+    cleanup = fields.Selection(choices('pending cleared review'))
+    exact_request = fields.Text(groups='.', exportable=False)
+    dispatch_session_id = fields.Many2one('gt.qbd.session', groups='.', ondelete='restrict')
+    currency_id = fields.Many2one(related='company_id.currency_id')
+    expected = fields.Monetary()
+    untaxed = fields.Monetary()
+    tax = fields.Monetary()
+    accepted_total = fields.Monetary()
+    actual = fields.Monetary()
+    difference = fields.Monetary()
+    verification = fields.Selection(choices('pending verified mismatch unavailable remote_missing requires_review'))
+    evidence_ids = fields.One2many('gt.qbd.readback','job_id')
+    divergent = fields.Boolean()
+    remote_txn = fields.Char(related='binding_id.remote_txn_id')
+
+    def _schedule(self, purpose, txn=None):
+        self._authorize('operator')
+        self.move_id.check_access('read')
+        c = self.connection_id
+        c._lock()
+        self._lock()
+        require(self.financial and self.company_id == c.company_id and self.move_id.company_id == c.company_id,
+                'Invalid financial job.')
+        c._queue('invoices')
+        c.run_id.sudo()._update(dict(invoice_job_id=self.id, purpose=purpose, candidate_txn=txn))
+
+    def action_readback(self):
+        self.ensure_one()
+        require(self.binding_id, 'Missing invoice binding.')
+        self._schedule('Readback')
+
+    def action_scan(self):
+        self.ensure_one()
+        require(self.state in ('uncertain','blocked'), 'Review only blocked or uncertain invoices.')
+        self._schedule('Search')
+
+    def _issue(self, kind):
+        issues = self.env['gt.qbd.exception'].sudo()
+        if not issues.search_count([('job_id','=',self.id),('exception_type','=',kind),('state','!=','resolved')]):
+            issues._raise_issue(self.connection_id, kind, self)
+            self.connection_id._event(kind, self.job_uuid)
+
+    def _diverged(self):
+        if self.financial and preflight.source(self.move_id) != self.source_fingerprint:
+            self._update(dict(divergent=True))
+            self._issue('source_changed')
+        return self.divergent
+
+    def _payment_identity(self):
+        self.ensure_one()
+        self.move_id.check_access('read')
+        job = self.sudo()
+        c = job.connection_id
+        if (job.financial and job.binding_id and job.state == job.verification == 'verified'
+                and job.binding_id.verification_state == 'verified' and c.enabled and c._fresh(c.last_verified_at)
+                and c.verified_company_identity == job.snapshot_payload['file'] and not job._diverged()
+                and c.mapping_revision == job.mapping_revision and not job.env['gt.qbd.exception'].search_count(
+                    [('job_id','=',job.id), ('state','!=','resolved')])):
+            return job.binding_id.remote_txn_id
+        return False
+
+
+class Batch(models.Model):
+    _inherit = 'gt.qbd.batch'
+
+    control = fields.Text(compute='_controls')
+
+    @api.depends('job_ids.state','job_ids.verification','job_ids.actual','job_ids.expected')
+    def _controls(self):
+        for batch in self:
+            jobs = batch.job_ids.filtered('financial')
+            accepted = jobs.filtered('binding_id')
+            verified = accepted.filtered(lambda j: j.verification == 'verified')
+            batch.control = ('USD · queued %d · sent %d · acknowledged %d · verified %d · cancelled %d\n'
+                             'Untaxed %.2f + tax %.2f = %.2f\nAcknowledged %.2f · verified %.2f · delta %.2f') % (
+                len(jobs.filtered(lambda j:j.state=='queued')), len(jobs.filtered('dispatched_at')),
+                len(accepted), len(verified), len(jobs.filtered(lambda j:j.state=='cancelled')),
+                sum(jobs.mapped('untaxed')), sum(jobs.mapped('tax')), sum(jobs.mapped('expected')),
+                sum(accepted.mapped('accepted_total')), sum(verified.mapped('actual')), sum(jobs.mapped('difference')))
+

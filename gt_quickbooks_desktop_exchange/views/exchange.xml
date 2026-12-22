@@ -149,7 +149,7 @@
                 <field name="invalid_reason" readonly="1"/>
                 <field name="partner_id" readonly="state != 'draft'" domain="local_domain" invisible="mapping_type not in ['customer']" options="{'no_create':True}"/>
                 <field name="product_id" readonly="state != 'draft'" domain="local_domain" invisible="mapping_type not in ['item']" options="{'no_create':True}"/>
-                <field name="account_id" readonly="state != 'draft'" domain="local_domain" invisible="mapping_type not in ['receivable_account','deposit_account']" options="{'no_create':True}"/>
+                <field name="account_id" readonly="state != 'draft'" domain="local_domain" invisible="mapping_type not in ['receivable_account','deposit_account','revenue_account']" options="{'no_create':True}"/>
                 <field name="tax_id" readonly="state != 'draft'" domain="local_domain" invisible="mapping_type not in ['tax_item','tax_code']" options="{'no_create':True}"/>
                 <field name="method_id" readonly="state != 'draft'" domain="local_domain" invisible="mapping_type not in ['payment_method']" options="{'no_create':True}"/>
                 <field name="term_id" readonly="state != 'draft'" domain="local_domain" invisible="mapping_type not in ['payment_term']" options="{'no_create':True}"/>
@@ -590,7 +590,7 @@
         <field name="name">Account Mapping</field>
         <field name="res_model">gt.qbd.mapping</field>
         <field name="view_mode">list,form</field>
-        <field name="domain">[('mapping_type','in',["receivable_account","deposit_account"])]</field>
+        <field name="domain">[('mapping_type','in',["receivable_account","deposit_account","revenue_account"])]</field>
         <field name="context">{'default_mapping_type':'receivable_account'}</field>
         <field name="help" type="html"><p>Mappings require verified references from a completed refresh.</p></field>
     </record>

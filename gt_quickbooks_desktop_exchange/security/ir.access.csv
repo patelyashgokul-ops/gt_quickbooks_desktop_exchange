@@ -24,4 +24,7 @@ scope_run,Company run,gt.qbd.run,,crud,"[('company_id','in',company_ids)]"
 read_run,Read run,gt.qbd.run,group_qbd_viewer,r,
 scope_event,Company event,gt.qbd.event,,crud,"[('company_id','in',company_ids)]"
 read_event,Read event,gt.qbd.event,group_qbd_manager,r,
+scope_readback,Company readback,gt.qbd.readback,,crud,"[('company_id','in',company_ids)]"
+read_readback,Read comparison,gt.qbd.readback,group_qbd_viewer,r,
+use_preflight,Invoice preflight,gt.qbd.preflight,group_qbd_operator,cru,
 private_limit,Internal throttle,gt.qbd.limit,,crud,"[('id','=',0)]"

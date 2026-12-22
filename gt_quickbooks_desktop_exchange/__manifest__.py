@@ -4,11 +4,11 @@
     "description": """
 Configure company-specific connections, approve verified reference mappings
 and investigate exchange exceptions. Read-only Web Connector discovery.
-Financial export is unavailable.
+Invoice preflight and verification. Live financial dispatch is disabled.
 
 `Schedule Demo - QuickBooks Desktop Exchange <mailto:patelyash.gokul@gmail.com?subject=Schedule%20Demo%20-%20QuickBooks%20Desktop%20Exchange>`_
 """,
-    "version": "20.0.2.0.0",
+    "version": "20.0.3.0.0",
     "category": "Accounting/Accounting",
     "author": "Golok Technology",
     "support": "patelyash.gokul@gmail.com",

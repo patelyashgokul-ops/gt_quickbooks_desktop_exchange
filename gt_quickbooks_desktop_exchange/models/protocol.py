@@ -60,6 +60,12 @@ class Protocol(models.Model):
         run = c.run_id
         if run.state == 'running' and not c._live():
             c._interrupt('Session expired')
+        if run.state not in ('queued','running') and c.enabled:
+            job = c.env['gt.qbd.job'].search([('connection_id','=',c.id),('state','=','queued'),
+                ('financial','=',True)], order='id', limit=1)
+            if job:
+                job._schedule('Reference')
+                run = c.run_id
         if run.state != 'queued':
             outcome = 'busy' if run.state == 'running' else 'none'
             c._event('Authenticated '+outcome)
@@ -181,6 +187,14 @@ class Session(models.Model):
             self._update(dict(maximum=int(args['qbXMLMajorVers']), version='8.0'))
         check(int(args['qbXMLMajorVers']) >= int(self.version.split('.')[0]))
         kind = run.current_query
+        if run.scope == 'invoices' and kind not in xml.VERIFY:
+            data = self._financial_send(kind, uid())
+            if not data:
+                return ''
+            key = xml.parse(data, True)[0][0].get('requestID') if kind != 'Cleanup' else uid()
+            self._update(dict(request_key=key, pages=self.pages+1))
+            c._event('Sent '+kind, key, digest(data))
+            return data
         check(kind in xml.VERIFY or (self.verified_at and c.enabled and run.scope == 'masters'))
         key = uid()
         data = xml.query(kind, key, self.version, c.app_owner_id, c.page_size, self.iterator)
@@ -193,6 +207,8 @@ class Session(models.Model):
         check(not args['hresult'], 'SDK transport error')
         data = args['response']
         msg = xml.messages(data)
+        if run.current_query=='Cleanup' and not len(msg):
+            return self._financial_receive(msg,data)
         check(len(msg) == 1)
         rs = msg[0]
         key = rs.get('requestID')
@@ -200,9 +216,16 @@ class Session(models.Model):
         if key != self.request_key:
             event = self.env['gt.qbd.event'].search([('run_id','=',run.id), ('correlation','=',key),
                                                     ('progress','>',0)], limit=1)
+            if event and event.payload_hash != digest(data) and run.invoice_job_id:
+                run.invoice_job_id._issue('duplicate_conflict')
+                if run.state=='running':
+                    self._fail('Conflicting acknowledgement')
+                return -1
             check(event and event.payload_hash == digest(data))
             return event.progress
         kind = run.current_query
+        if run.scope=='invoices' and kind not in xml.VERIFY:
+            return self._financial_receive(msg,data)
         check(run.state == 'running' and rs.tag == kind+'QueryRs' and 'statusMessage' in rs.attrib)
         check(not (rs.text or '').strip() and set(rs.attrib) <= {
             'statusCode','statusMessage','statusSeverity','requestID','iteratorID','iteratorRemainingCount','retCount'})
@@ -211,6 +234,8 @@ class Session(models.Model):
         check(severity == 'Info' and (code == '0' or (code == '1' and not len(rs) and kind in xml.MASTERS)),
               'QuickBooks rejected query')
         order = xml.VERIFY + (list(xml.MASTERS) if run.scope == 'masters' else [])
+        if run.scope=='invoices':
+            order = order + [('Reference' if run.purpose=='Search' else run.purpose)] + ['reserved']*3
         index = order.index(kind)
         if kind in xml.VERIFY:
             check(len(rs) == 1 and rs[0].tag == kind+'Ret')

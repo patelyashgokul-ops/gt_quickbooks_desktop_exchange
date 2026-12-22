@@ -110,9 +110,9 @@ MASTERS = {'Account': 'account', 'Customer': 'customer', 'Item': 'item',
            'SalesTaxCode': 'sales_tax_code', 'PaymentMethod': 'payment_method', 'Terms': 'payment_term'}
 PAGED = ('Customer', 'Item')
 FIELDS = {
-    'Customer': 'FullName ParentRef CurrencyRef TermsRef SalesTaxCodeRef ItemSalesTaxRef JobStatus',
+    'Customer': 'FullName ParentRef CurrencyRef TermsRef SalesTaxCodeRef ItemSalesTaxRef JobStatus PriceLevelRef',
     'Account': 'FullName ParentRef CurrencyRef AccountType AccountNumber SpecialAccountType',
-    'Item': 'FullName SalesOrPurchase SalesAndPurchase SalesTaxCodeRef TaxRate',
+    'Item': 'FullName SalesOrPurchase SalesAndPurchase SalesTaxCodeRef TaxRate UnitOfMeasureSetRef',
     'SalesTaxCode': 'IsTaxable', 'PaymentMethod': 'PaymentMethodType',
     'Terms': 'StdDueDays StdDiscountDays DiscountPct DayOfMonthDue DueNextMonthDays DiscountDayOfMonth',
 }
@@ -183,7 +183,7 @@ def record(kind, node):
         check(tag == kind+'Ret')
     active = scalar(node, 'IsActive')
     check(active in ('true', 'false'))
-    info = {'kind': tag}
+    info = {'kind': tag, 'projection': 3}
     for field in FIELDS[kind].split()+['TimeModified']:
         if field in ('SalesOrPurchase', 'SalesAndPurchase'):
             continue

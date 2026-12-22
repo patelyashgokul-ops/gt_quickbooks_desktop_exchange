@@ -19,7 +19,7 @@ class Run(models.Model):
     _order = 'id desc'
 
     name = fields.Char(default=lambda self: uid(), required=True)
-    scope = fields.Selection(choices('verification masters'), required=True)
+    scope = fields.Selection(choices('verification masters invoices'), required=True)
     state = fields.Selection([('queued', 'Waiting for Web Connector'), ('running', 'Running'),
                               ('completed', 'Completed'), ('failed', 'Failed')], default='queued', index=True)
     requested_by = fields.Many2one('res.users')
@@ -153,14 +153,14 @@ class Connection(models.Model):
     def _stop(self, state):
         super()._stop(state)
         self._interrupt('Stopped by manager')
-        self._update(dict(pending_review=False, evidence_at=False))
+        self._update(dict(pending_review=False, evidence_at=False, approved_at=False, approved_by=False))
 
     def action_rotate(self):
         result = super().action_rotate()
         if self.app_owner_id != OWNER and not self.verified_company_identity and not self.last_verified_at:
             self._update(dict(app_owner_id=OWNER))
         self._interrupt('Credentials changed')
-        self._update(dict(generation=self.generation+1, pending_review=False))
+        self._update(dict(generation=self.generation+1, pending_review=False, approved_at=False, approved_by=False))
         self._event('Credentials changed')
         return result
 
