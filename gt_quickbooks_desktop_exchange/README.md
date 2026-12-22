@@ -21,7 +21,7 @@ The private service methods live on their Odoo models. Public ORM writes are all
 
 A job starts in draft. Validation can block it or queue it. The claim checks source evidence, mapping revision, dependency, currency, document status and date before entering in_flight. Unknown or stale remote closing evidence blocks dispatch. A verified remote observation is trusted for at most one hour. A date must be later than both applicable cutoffs and on or after the exchange start. No code changes accounting dates, locks or posted records.
 
-The local Add key hashes connection UUID, operation, source model and database ID. One logical job persists across retries. Locks serialize enqueue and claim within a file. Unique indexes are the final duplicate guard. The snapshot stores source and file fingerprints and the supplied mapping identities. It is foundation evidence, not a serialized financial request. A batch succeeds only when every child is verified. Failed, blocked or uncertain children prevent success.
+The local Add key hashes connection UUID, operation, source model and database ID. One logical job persists across retries. Locks serialize enqueue and claim within a file. Unique indexes are the final duplicate guard. Invoice jobs add a versioned financial snapshot and retain exact dispatch text separately. A batch succeeds only when every child is verified. Failed, blocked or uncertain children prevent success.
 
 An accepted response creates a durable binding to the opaque TxnID for the file and transaction type. A ListID identifies a master record. An invoice number is display data. Acknowledged jobs still require independent readback. Rejections fail. Confirmed unsent requests can be retryable. If an Add might have reached Desktop, a lost response means uncertain. Never reissue an uncertain Add based on requestID, time elapsed or manager approval. Preserve the key and original evidence. Investigate supported message-set recovery and remote lookup before accepting a recovered TxnID. Phase 1 has no uncertain replay path. Local uniqueness cannot guarantee exactly-once delivery.
 
@@ -57,9 +57,9 @@ For a local demonstration without a Windows client, use only the disposable Odoo
 - For permission or file errors check the open company, Windows path and integrated application permission. For a mismatch or unsupported edition stop and inspect the exception, product, region and markers before re-verification. Never point the client to an arbitrary alternate company.
 - For interrupted or expired runs request a new full scan. Reduce the page size for large records. If an unpaged list exceeds the limit, keep the run failed. No iterator crosses a session. Check invalid mappings against reference activity, verification age, income account and currency. Resolve missing preferences with evidence or leave the period blocked.
 
-## Future financial contract
+## Financial contract
 
-Persist actual immutable request evidence and commit a claim before sending anything in a later phase. Extend the fingerprint for full document, tax and allocation semantics. Pass all applicable mappings to _enqueue. Resolve stale in-flight work conservatively. Only pass proven_unsent after establishing that no write reached Desktop. Handle conflicting identities with a savepoint and duplicate_conflict exception. Separate acceptance from readback and financial verification. No automatic remote editing, deletion or master creation.
+See [invoice controls](INVOICES.md) and [recovery protocol](PROTOCOL.md). Future allocations must check the job's private payment identity service and independently validate reconciliation, currency, customer, account and available balances. A binding alone does not authorize allocation. There is no payment export, remote editing, deletion or automatic master creation.
 
 ## Testing
 
