@@ -310,3 +310,7 @@ class TestFoundation(ExchangeCase):
         with self.assertRaises(ValidationError):
             second._consume(ticket)
         self.conn._consume(ticket)
+
+    def test_demo_link(self):
+        module = self.env['ir.module.module'].search([('name', '=', 'gt_quickbooks_desktop_exchange')])
+        self.assertIn('mailto:patelyash.gokul@gmail.com?subject=Schedule%20Demo', module.description_html)
