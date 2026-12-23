@@ -487,6 +487,14 @@ class TestPayments(fixture.InvoiceSetup, ExchangeCase, HttpCase):
                 receipts.extract(draft)
         self.inbound_payment_method_line.payment_account_id = False
         p = self.pay(docs=[])
+        # Community supplies its own fallback account during create. A fallback
+        # has no explicit receipt policy, even though there is a posted entry.
+        self.assertEqual(p.move_id.state,'posted')
+        with self.assertRaisesRegex(ValidationError,'unsupported_receipt_recognition'):
+            receipts.extract(p)
+        p = self.pay(post=False)
+        p.outstanding_account_id = False
+        p.action_post()
         self.assertFalse(p.move_id)
         with self.assertRaisesRegex(ValidationError,'missing_posted_payment_entry'):
             receipts.extract(p)
@@ -599,4 +607,40 @@ class TestPayments(fixture.InvoiceSetup, ExchangeCase, HttpCase):
         self.env.invalidate_all()
         self.assertEqual(j.state,'uncertain')
         self.assertEqual(len(j.attempt_ids),1)
+
+
+    def test_adjustment_and_currency(self):
+        method = self.inbound_payment_method_line
+        common = dict(payment_type='inbound',partner_type='customer',partner_id=self.partner_a.id,
+                      date=self.doc.date,journal_id=method.journal_id.id,payment_method_line_id=method.id)
+        fee = self.env['account.payment'].create(dict(common,amount=980,write_off_line_vals=[
+            dict(name='Fee',account_id=self.company_data['default_account_expense'].id,
+                 balance=20,amount_currency=20,currency_id=self.a.currency_id.id,partner_id=self.partner_a.id)]))
+        fee.action_post()
+        self.assertEqual(len(fee.move_id.line_ids),3)
+        with self.assertRaisesRegex(ValidationError,'unsupported_payment_adjustment'):
+            receipts.extract(fee)
+        euro = self.env.ref('base.EUR')
+        euro.active = True
+        foreign = self.env['account.payment'].create(dict(common,amount=50,currency_id=euro.id))
+        foreign.action_post()
+        with self.assertRaisesRegex(ValidationError,'unsupported_currency'):
+            receipts.extract(foreign)
+
+    def test_company_scope(self):
+        from odoo import Command
+        self.env['account.chart.template'].try_loading('generic_coa',self.b)
+        bank = self.env['account.journal'].with_company(self.b).search([
+            ('company_id','=',self.b.id),('type','=','bank')],limit=1)
+        foreign = self.env['account.payment'].with_company(self.b).create(dict(
+            partner_id=self.partner_a.id, company_id=self.b.id, payment_type='inbound',partner_type='customer',
+            journal_id=bank.id,amount=100,date=self.doc.date))
+        local = self.pay()
+        with self.assertRaises(ValidationError):
+            (local | foreign).action_qbd_preflight()
+        w = self.env['gt.qbd.receipt'].create(dict(connection_id=self.conn.id,
+            payment_ids=[Command.set([local.id,foreign.id])]))
+        with self.assertRaises(ValidationError):
+            w.action_queue()
+        self.assertFalse(local.qbd_jobs)
 
