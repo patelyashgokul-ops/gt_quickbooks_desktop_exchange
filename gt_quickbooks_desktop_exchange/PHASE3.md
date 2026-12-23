@@ -46,6 +46,8 @@ The [acceptance register](ACCEPTANCE.md) covers AC-01–45. [Scenario traceabili
 | p3validate.py, tests/check_contract.py | Python, XML, manifest and company rules passed. WSDL, 22 discovery variants, five invoice variants, recovery ID negatives and prohibited operation checks passed against downloaded OSR definitions and local subset rules. |
 | Device scenarios A–I | 9 NOT RUN. No ledger, inventory, COGS or genuine remote posting evidence. |
 
+The intermediate p3qualification.log recorded 1 failure and 0 errors in 126 tests. Its Phase 2 database clone lacked the matching filestore. Odoo served empty JS and CSS bundles and Chrome could not load the invoice action. Eleven missing files were restored from the source test filestore after checking the content hashes. For a cloned database include its filestore when running browser tests.
+
 Intermediate failures are retained. p3target exposed the signed sales tax base. p3retry used an outdated database schema. p3full and p3expanded exposed activity access context, missing comparison data and incomplete descriptions in fixtures. p3check exposed duplicate test tax names and candidate freshness. p3edges needed an explicit absence of default terms. p3final stopped during asset generation without a result. The first dispatch race used an inactive system approver and was correctly blocked. The corrected test uses an active manager and disables signup mail. Subsequent runs supersede these logs.
 
 PowerShell execution record from the project root follows. For reproduction replace the recorded database names with new disposable copies. Retain each name only for its own upgrades. The concurrency harness commits synthetic fixtures. The baseline used the Phase 2 source. The migration also used a PostgreSQL template copy of the earlier disposable database. The additional race is now included when running the entire suite.
@@ -78,6 +80,25 @@ $argsQbd[-1]='--http-port=18167'
 .venv/Scripts/python custom_addons/gt_quickbooks_desktop_exchange/tests/check_contract.py
 ```
 
+Final verification commands used separate disposable databases. The upgrade used a seeded copy of the Phase 2 template. The full suite used a test database with its own filestore.
+
+```powershell
+$env:QBD_DISPOSABLE='gtqbd_p1_a3e4322ab9a74b618022e381c351afdb'
+$argsQbd[4]=$env:QBD_DISPOSABLE
+$argsQbd[-1]='--http-port=18177'
+.venv/Scripts/python @argsQbd -i $m --no-http --logfile=.test/p3cleanfinal.log
+$env:QBD_DISPOSABLE='gtqbd_p1_fef85e35cebe4eb38868c47d847b191f'
+.venv/Scripts/python odoo-20.0/odoo-bin -c odoo-20.0/odoo.conf -d $env:QBD_DISPOSABLE --stop-after-init --without-demo --max-cron-threads=0 --no-http -u $m --logfile=.test/p3upgradefinal.log
+$env:QBD_DISPOSABLE='gtqbd_p1_72e4322ab9a74b618022e381c351afd8'
+$argsQbd[4]=$env:QBD_DISPOSABLE
+$argsQbd[-1]='--http-port=18172'
+.venv/Scripts/python @argsQbd -u $m "--test-tags=/${m}:TestInvoices.test_invoice_browser" --logfile=.test/p3restored.log
+$env:QBD_DISPOSABLE='gtqbd_p1_52e4322ab9a74b618022e381c351afd6'
+$argsQbd[4]=$env:QBD_DISPOSABLE
+$argsQbd[-1]='--http-port=18152'
+.venv/Scripts/python @argsQbd -u $m "--test-tags=/$m" --logfile=.test/p3close.log
+```
+
 ## Local exit checks
 
 | Gate | Evidence within the supported subset |
@@ -99,4 +120,18 @@ $argsQbd[-1]='--http-port=18167'
 
 Local tests exercise the core of P3-01–12. Release approval remains withheld. Status handling, numeric limits, customer pricing, tax defaults, exact recovery echoes and readback completeness require validation with the licensed SDK and Desktop. OSR structural checks are narrower than SDK schema validation. Device permission setup needs confirmation. Tax groups, UOM conversions, non-ASCII descriptions, compound taxes, installments and global discounts are blocked. There is no general status-only SDK recovery or automatic replay. A failed cleanup remains a review item. Candidate decisions require accounting evidence. Only unchanged, never-sent blocked jobs can be revalidated.
 
-Some scenarios use grouped assertions or inspection as indicated in the traceability matrix. The tests use a simulated connector and cannot establish actual ledger posting, inventory or COGS effects. Verify the deployment safeguards, SDK behavior and all nine device scenarios before enabling writes or publishing.
+Device test register (all NOT RUN)
+
+| Scenario | Outstanding check on a disposable authorized US company |
+|---|---|
+| A | One untaxed USD 1,000 invoice with the expected customer and items. |
+| B | USD 1,000 plus USD 80 tax, total USD 1,080. |
+| C | Multiple lines with a supported fractional quantity. |
+| D | Repeat export after acknowledgement leaves a single invoice. |
+| E | Interrupt acknowledgement, verify uncertainty and reconcile without replay. |
+| F | Changed closing date prevents dispatch. |
+| G | Existing candidate blocks automatic creation. |
+| H | Inspect AR, revenue, tax liability, inventory and COGS. |
+| I | Detect an authorized external change through InvoiceQuery. |
+
+Record the actual Desktop release, QBWC and qbXML versions and sanitized evidence for each device run. Some scenarios use grouped assertions or inspection as indicated in the traceability matrix. The tests use a simulated connector and cannot establish actual ledger posting, inventory or COGS effects. Verify the deployment safeguards, SDK behavior and all nine device scenarios before enabling writes or publishing.
