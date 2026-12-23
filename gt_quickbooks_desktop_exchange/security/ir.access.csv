@@ -29,3 +29,6 @@ read_readback,Read comparison,gt.qbd.readback,group_qbd_viewer,r,
 use_review,Review evidence,gt.qbd.review,group_qbd_manager,cru,
 use_preflight,Invoice preflight,gt.qbd.preflight,group_qbd_operator,cru,
 private_limit,Internal throttle,gt.qbd.limit,,crud,"[('id','=',0)]"
+scope_allocation,Company applications,gt.qbd.allocation,,crud,"[('company_id','in',company_ids)]"
+read_allocation,Read applications,gt.qbd.allocation,group_qbd_viewer,r,
+use_receipt,Receipt preflight,gt.qbd.receipt,group_qbd_operator,cru,

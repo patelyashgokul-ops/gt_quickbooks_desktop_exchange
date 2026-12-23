@@ -63,7 +63,7 @@
           <field name="reason" placeholder="Independent accounting evidence and review reference"/></group>
         <footer>
           <button type="object" name="action_check" string="Verify by TxnID" class="btn-primary"/>
-          <button type="object" name="action_link" string="Link verified invoice" confirm="Confirm independent evidence and matching identity. This binding is permanent."/>
+          <button type="object" name="action_link" string="Link verified transaction" confirm="Confirm independent evidence and matching identity. This binding is permanent."/>
           <button type="object" name="action_unrelated" string="Mark unrelated"/>
           <button special="cancel" string="Leave unresolved"/>
         </footer>
@@ -72,12 +72,12 @@
   </record>
   <record id="filter_period" model="ir.actions.act_window">
     <field name="name">Closed Period Entries</field><field name="res_model">gt.qbd.exception</field>
-    <field name="view_mode">list,form</field><field name="domain">[('exception_type','=','closed_period')]</field>
+    <field name="view_mode">list,form</field><field name="domain">[('exception_type','in',['closed_period','closed_payment_period'])]</field>
   </record>
   <menuitem id="menu_period" parent="issues" action="filter_period"/>
   <record id="filter_lost" model="ir.actions.act_window">
     <field name="name">Uncertain Transactions</field><field name="res_model">gt.qbd.exception</field>
-    <field name="view_mode">list,form</field><field name="domain">[('exception_type','=','uncertain_transaction')]</field>
+    <field name="view_mode">list,form</field><field name="domain">[('exception_type','in',['uncertain_transaction','uncertain_payment'])]</field>
   </record>
   <menuitem id="menu_lost" parent="issues" action="filter_lost"/>
   <record id="filter_amount" model="ir.actions.act_window">

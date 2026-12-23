@@ -54,7 +54,10 @@
             <notebook>
               <page string="Invoice permissions">
                 <p>Live dispatch is locked pending Desktop qualification. Payments are unavailable.</p>
-                <group><field name="discovery_ready"/><field name="invoice_ready"/><field name="approved_by"/><field name="approved_at"/></group>
+                <group><field name="discovery_ready"/><field name="invoice_ready"/><field name="approved_by"/><field name="approved_at"/>
+                <field name="receipt_manager_id"/><field name="receipt_approval"/><field name="payment_ready"/>
+                <button name="action_approve_receipts" type="object" string="Approve posted receipts" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" confirm="Confirm payment write permission, cutover and posted receipt destinations. Bank confirmation is not required."/>
+                <button name="action_suspend_receipts" type="object" string="Suspend receipts" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/></group>
                 <button name="action_approve_invoices" type="object" string="Approve invoice cutover" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" confirm="Confirm the exchange start date, existing invoice review, and integrated application write permission in the verified company file."/>
                 <button name="action_disable_invoices" type="object" string="Suspend invoice writes" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/>
               </page>
@@ -225,7 +228,7 @@
                 <field name="requested_at" readonly="1"/>
                 <field name="currency_id" readonly="1"/>
             </group></group>
-                <group invisible="not selected_count" string="Invoice reconciliation">
+                <group invisible="not selected_count" string="Financial reconciliation">
                   <group string="Selection and dispatch">
                     <field name="selected_count"/><field name="excluded_count"/><field name="queued_count"/>
                     <field name="sent_count"/><field name="accepted_count"/><field name="cancelled_count"/>
@@ -235,6 +238,7 @@
                     <field name="acknowledged_total"/><field name="verified_total"/><field name="total_difference"/>
                   </group>
                 </group>
+                <field name="selection_summary" invisible="not selection_summary"/>
                 <field name="job_ids" readonly="1"/>
             </sheet></form>
         </field>
@@ -309,15 +313,22 @@
                 <field name="verified_at" readonly="1"/>
                 <field name="binding_id" readonly="1"/>
             </group></group>
-                <group string="Invoice reconciliation" invisible="not financial">
+                <group string="Financial reconciliation" invisible="not financial">
                   <field name="currency_id" invisible="1"/><field name="remote_txn"/>
                   <field name="verification" widget="badge"/><field name="divergent"/>
                   <field name="expected"/><field name="actual"/><field name="difference"/>
                   <field name="cleanup"/>
                   <button type="object" name="action_readback" string="Verify by TxnID" invisible="not binding_id" groups="gt_quickbooks_desktop_exchange.group_qbd_operator"/>
-                  <button type="object" name="action_scan" string="Find existing invoices" invisible="state not in ['blocked','uncertain']" groups="gt_quickbooks_desktop_exchange.group_qbd_operator"/>
-                  <button type="object" name="action_revalidate" string="Recheck unsent invoice" invisible="state != 'blocked' or dispatched_at" groups="gt_quickbooks_desktop_exchange.group_qbd_operator" confirm="Repeat preflight and remote duplicate checks using the original snapshot?"/>
+                  <button type="object" name="action_scan" string="Find existing transactions" invisible="state not in ['blocked','uncertain']" groups="gt_quickbooks_desktop_exchange.group_qbd_operator"/>
+                  <button type="object" name="action_revalidate" string="Recheck unsent operation" invisible="state != 'blocked' or dispatched_at" groups="gt_quickbooks_desktop_exchange.group_qbd_operator" confirm="Repeat preflight and remote duplicate checks using the original snapshot?"/>
                 </group>
+                <field name="allocation_ids" readonly="1" invisible="not payment_id">
+                  <list decoration-danger="delta != 0">
+                    <field name="invoice_id"/><field name="invoice_job_id"/><field name="txn"/>
+                    <field name="original"/><field name="residual"/><field name="balance" string="Desktop open"/>
+                    <field name="amount" sum="Expected"/><field name="applied" sum="Applied"/><field name="delta" sum="Difference"/>
+                  </list>
+                </field>
                 <field name="evidence_ids" readonly="1" invisible="not financial">
                   <list><field name="create_date"/><field name="stage"/><field name="txn"/><field name="result" widget="badge"/><field name="comparison" string="Expected / returned"/><button name="action_review" type="object" string="Review" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" invisible="stage not in ['Reference','CustomerDate','Candidate'] or not txn"/></list>
                 </field>
