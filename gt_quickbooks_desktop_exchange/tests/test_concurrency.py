@@ -90,6 +90,12 @@ class TestConcurrency(TransactionCase):
         self.race(True)
 
     def test_invoice_send_race(self):
+        self.financial_race(False)
+
+    def test_payment_send_race(self):
+        self.financial_race(True)
+
+    def financial_race(self, receipt):
         from unittest.mock import patch
         from odoo.tests.common import new_test_user
         from ..models.foundation import PREFIX
@@ -132,7 +138,11 @@ class TestConcurrency(TransactionCase):
                     step(body)
                 if c.pending_review:
                     c.action_confirm()
-            step(row('Account','Sales','<AccountType>Income</AccountType>')+
+            bank = env['account.journal'].search([('company_id','=',co.id),('type','=','bank')],limit=1)
+            method = bank.inbound_payment_method_line_ids[:1]
+            method.payment_account_id = bank.default_account_id
+            step(row('Account','Bank','<AccountType>Bank</AccountType>')+
+                 row('Account','Sales','<AccountType>Income</AccountType>')+
                  row('Account','AR','<AccountType>AccountsReceivable</AccountType>'))
             code='<SalesTaxCodeRef><ListID>NON</ListID></SalesTaxCodeRef>'
             step(row('Customer','Buyer',code),iteratorRemainingCount='0')
@@ -140,12 +150,14 @@ class TestConcurrency(TransactionCase):
                 '<SalesOrPurchase><AccountRef><ListID>Sales</ListID></AccountRef></SalesOrPurchase>'),
                 iteratorRemainingCount='0')
             step(row('SalesTaxCode','NON','<IsTaxable>false</IsTaxable>'))
-            step('')
+            step(row('PaymentMethod','Check','<PaymentMethodType>Check</PaymentMethodType>'))
             step('')
             ar=move.line_ids.filtered(lambda l:l.display_type=='payment_term').account_id
             for kind,field,local,key in [('customer','partner_id',customer,'Buyer'),
                     ('item','product_id',product,'Work'),('receivable_account','account_id',ar,'AR'),
-                    ('revenue_account','account_id',move.invoice_line_ids.account_id,'Sales')]:
+                    ('revenue_account','account_id',move.invoice_line_ids.account_id,'Sales'),
+                    ('payment_method','method_id',method,'Check'),
+                    ('deposit_account','account_id',bank.default_account_id,'Bank')]:
                 ref=env['gt.qbd.remote.record'].search([('connection_id','=',c.id),('remote_list_id','=',key)])
                 env['gt.qbd.mapping'].create(dict(connection_id=c.id,mapping_type=kind,
                     remote_record_id=ref.id,**{field:local.id})).action_approve()
@@ -157,6 +169,44 @@ class TestConcurrency(TransactionCase):
             for body in (HOST,company(c),PREFS,'',''):
                 step(body)
             job_id=move.qbd_jobs.id
+            if receipt:
+                from ..models import payments
+                from ..codec import guid
+                self.startPatcher(patch.object(payments, 'DEVICE_VERIFIED', True))
+                job = move.qbd_jobs
+                d = job.snapshot_payload
+                body = f'''<InvoiceRet><TxnID>Invoice</TxnID><EditSequence>1</EditSequence>
+                    <CustomerRef><ListID>Buyer</ListID></CustomerRef><ARAccountRef><ListID>AR</ListID></ARAccountRef>
+                    <TxnDate>{d['TxnDate']}</TxnDate><RefNumber>{d['RefNumber']}</RefNumber><IsPending>false</IsPending>
+                    <DueDate>{d['DueDate']}</DueDate><Subtotal>1000</Subtotal><SalesTaxTotal>0</SalesTaxTotal>
+                    <BalanceRemaining>1000</BalanceRemaining><CustomerSalesTaxCodeRef><ListID>NON</ListID></CustomerSalesTaxCodeRef>
+                    <ExternalGUID>{guid(job.job_uuid)}</ExternalGUID><InvoiceLineRet><TxnLineID>1</TxnLineID>
+                    <ItemRef><ListID>Work</ListID></ItemRef><Quantity>1</Quantity><Rate>1000</Rate><Amount>1000</Amount>
+                    <SalesTaxCodeRef><ListID>NON</ListID></SalesTaxCodeRef></InvoiceLineRet></InvoiceRet>'''
+                ack = response(send(env),body).replace('<QBXMLMsgsRs>',
+                    f'<QBXMLMsgsRs messageSetStatusCode="0" newMessageSetID="{job.recovery}">')
+                self.assertEqual(c._callback('receiveResponseXML',dict(ticket=ticket,response=ack,
+                    hresult='',message=''),'race'),80)
+                step(body)
+                self.assertIn('oldMessageSetID',send(env))
+                clear = f'<QBXML><QBXMLMsgsRs oldMessageSetID="{job.recovery}" messageSetStatusCode="0"/></QBXML>'
+                self.assertEqual(c._callback('receiveResponseXML',dict(ticket=ticket,response=clear,
+                    hresult='',message=''),'race'),100)
+                c.with_user(owner).action_approve_receipts()
+                pays = env['account.payment'].create([dict(payment_type='inbound',partner_type='customer',
+                    partner_id=customer.id,amount=amount,date=move.date,journal_id=bank.id,
+                    payment_method_line_id=method.id) for amount in (400,600)])
+                pays.action_post()
+                for pay in pays:
+                    (move.line_ids | pay.move_id.line_ids).filtered(lambda l: l.account_id == ar).reconcile()
+                wizard = env['gt.qbd.receipt'].browse(pays.action_qbd_preflight()['res_id'])
+                self.assertEqual([r['status'] for r in wizard.results],['eligible','eligible'],wizard.report)
+                wizard.action_queue()
+                ticket=c._callback('authenticate',auth,'race')[0]
+                for reply in (HOST,company(c),PREFS,'','',body):
+                    step(reply)
+                job_id = pays[0].qbd_jobs.id
+                self.assertEqual(pays[1].qbd_jobs.state,'queued')
             self.assertEqual(c.run_id.current_query,'Add')
         self.race(send)
         with self.registry.cursor() as cr:
@@ -164,7 +214,7 @@ class TestConcurrency(TransactionCase):
             job=env['gt.qbd.job'].browse(job_id)
             self.assertEqual(job.state,'in_flight')
             self.assertEqual(len(job.attempt_ids),1)
-            self.assertIn('InvoiceAddRq',job.exact_request)
+            self.assertIn('ReceivePaymentAddRq' if receipt else 'InvoiceAddRq',job.exact_request)
             self.assertEqual(job.attempt_ids.request_hash,digest(job.exact_request))
             job.connection_id._callback('closeConnection',dict(ticket=ticket),'race')
             self.assertEqual(job.state,'uncertain')
