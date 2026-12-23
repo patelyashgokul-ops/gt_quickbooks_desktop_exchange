@@ -274,6 +274,10 @@ class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
         ack=self.ack(query)
         self.assertEqual(self.receive(ack),80)
         self.assertEqual(self.receive(ack),80)
+        self.env.invalidate_all()
+        self.assertEqual(self.job.state,'acknowledged')
+        self.assertEqual(self.wizard().results[0]['status'],'already_exported')
+        self.assertFalse(self.job._payment_identity())
         read=self.send()
         self.assertIn('<TxnID>TX</TxnID>',read)
         self.assertEqual(self.receive(response(read,self.returned())),90)
@@ -289,6 +293,15 @@ class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
         self.assertEqual(self.job.batch_id.verified_total,1080)
         self.assertEqual(self.job.batch_id.acknowledged_total,1080)
         self.assertEqual(self.job.binding_id.invoice_line_keys,['1','2'])
+        for record in (self.job.binding_id,self.job.evidence_ids[0],self.job.batch_id):
+            with self.assertRaises(AccessError):
+                self.as_user(record,self.other).read(['create_date'])
+            with self.assertRaises(AccessError):
+                self.as_user(record,self.manager).unlink()
+        with self.assertRaises(AccessError):
+            self.as_user(self.job.binding_id,self.manager).write({'remote_txn_id':'REASSIGN'})
+        with self.assertRaises(AccessError):
+            self.as_user(self.job,self.manager).write({'snapshot_payload':{}})
 
     def test_lost(self):
         query=self.dispatch()
@@ -642,6 +655,25 @@ class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
         self.assertFalse(self.job.exact_request)
         self.assertEqual(self.job.state,'blocked')
 
+    def test_recheck_unsent(self):
+        self.begin()
+        self.call('closeConnection')
+        self.env.invalidate_all()
+        job = self.job
+        original = (job.id,job.recovery,job.snapshot_hash)
+        self.assertEqual(job.state,'blocked')
+        with self.assertRaises(ValidationError):
+            job.action_revalidate()
+        issue=self.env['gt.qbd.exception'].search([('job_id','=',job.id)])
+        issue.write(dict(resolution_reason='Stopped during search, no Add sent',evidence_reference='Log 123'))
+        issue.action_resolve()
+        self.conn._update(dict(closing_date_verified_at=now()))
+        job.action_revalidate()
+        self.assertEqual(job.state,'queued')
+        self.assertEqual((job.id,job.recovery,job.snapshot_hash),original)
+        self.assertFalse(job.attempt_ids)
+        self.assertEqual(self.conn.run_id.purpose,'Reference')
+
     def test_line_identity(self):
         self.assertEqual(self.receive(self.ack(self.dispatch())),80)
         altered = self.returned().replace('<TxnLineID>1<','<TxnLineID>9<')
@@ -651,6 +683,50 @@ class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
         self.assertIn('line_identity',self.job.evidence_ids[0].details['differences'])
         self.assertFalse(self.job._payment_identity())
         self.assertEqual(self.job.batch_id.verified_total,0)
+
+    def test_wrong_recovery_id(self):
+        query=self.dispatch()
+        recovery=self.job.recovery
+        self.assertEqual(self.receive(self.ack(query).replace(recovery,'b'*23)),-1)
+        self.env.invalidate_all()
+        self.assertEqual(self.job.state,'uncertain')
+        self.assertFalse(self.job.binding_id)
+        self.assertEqual(self.job.attempt_ids.recovery_identifier,recovery)
+        self.assertEqual(self.job.exact_request,query)
+
+    def test_changed_remote_period(self):
+        self.startPatcher(patch.object(invoices,'DEVICE_VERIFIED',True))
+        self.wizard().action_queue()
+        self.job=self.doc.qbd_jobs
+        self.ticket=self.call('authenticate',strUserName=self.conn.qbwc_username,strPassword=self.password)[0].text
+        for body in (HOST,company(self.conn),PREFS.replace('2020-01-01',str(self.doc.date))):
+            self.assertGreater(self.receive(response(self.send(),body)),0)
+        for _ in range(2):
+            self.assertGreater(self.receive(response(self.send(),code='1')),0)
+        self.assertFalse(self.send())
+        self.env.invalidate_all()
+        self.assertEqual(self.job.state,'blocked')
+        self.assertFalse(self.job.dispatched_at)
+        self.assertEqual(self.job.snapshot_payload['cutoff'],'2020-01-01')
+        self.assertEqual(self.conn.detected_closing_date,self.doc.date)
+
+    def test_uncertain_after_changes(self):
+        original=self.dispatch()
+        self.call('closeConnection')
+        self.env.invalidate_all()
+        self.conn._update(dict(configured_closing_date=self.doc.date))
+        self.doc.button_draft()
+        with self.assertRaises(ValidationError):
+            self.job.action_retry()
+        with self.assertRaises(ValidationError):
+            self.job.action_revalidate()
+        wizard=self.wizard()
+        self.assertEqual(wizard.results[0]['status'],'uncertain')
+        wizard.action_queue()
+        self.assertEqual(self.doc.qbd_jobs,self.job)
+        self.assertEqual(self.job.exact_request,original)
+        self.assertTrue(self.job.divergent)
+        self.assertEqual(self.job.state,'uncertain')
 
     def test_permission_withdrawn(self):
         from odoo import Command

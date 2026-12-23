@@ -316,6 +316,7 @@
                   <field name="cleanup"/>
                   <button type="object" name="action_readback" string="Verify by TxnID" invisible="not binding_id" groups="gt_quickbooks_desktop_exchange.group_qbd_operator"/>
                   <button type="object" name="action_scan" string="Find existing invoices" invisible="state not in ['blocked','uncertain']" groups="gt_quickbooks_desktop_exchange.group_qbd_operator"/>
+                  <button type="object" name="action_revalidate" string="Recheck unsent invoice" invisible="state != 'blocked' or dispatched_at" groups="gt_quickbooks_desktop_exchange.group_qbd_operator" confirm="Repeat preflight and remote duplicate checks using the original snapshot?"/>
                 </group>
                 <field name="evidence_ids" readonly="1" invisible="not financial">
                   <list><field name="create_date"/><field name="stage"/><field name="txn"/><field name="result" widget="badge"/><field name="comparison" string="Expected / returned"/><button name="action_review" type="object" string="Review" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" invisible="stage not in ['Reference','CustomerDate','Candidate'] or not txn"/></list>

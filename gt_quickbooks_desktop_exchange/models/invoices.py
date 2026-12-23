@@ -243,6 +243,32 @@ class InvoiceJob(models.Model):
         require(self.state in ('uncertain','blocked'), 'Review only blocked or uncertain invoices.')
         self._schedule('Search')
 
+    def action_revalidate(self):
+        """Resume only a proven undispatched and unchanged operation."""
+        self._authorize('operator')
+        self.connection_id._lock()
+        self._lock()
+        self.move_id.check_access('read')
+        self.move_id.lock_for_update()
+        self.move_id.invalidate_recordset()
+        job = self.sudo()
+        require(DEVICE_VERIFIED and job.financial and job.state == 'blocked'
+                and not (job.exact_request or job.attempt_ids or job.dispatched_at or job.binding_id
+                         or job.divergent or job.dispatch_session_id or job.cleanup),
+                'Only unchanged, never-dispatched invoices may be reconsidered.')
+        require(not job.env['gt.qbd.exception'].search_count(
+                    [('job_id','=',job.id),('state','!=','resolved')])
+                and not job.evidence_ids.filtered(lambda r:r.txn and r.decision!='unrelated'),
+                'Resolve open issues and investigate every candidate first.')
+        current = preflight.inspect(self.connection_id, self.move_id,
+                                    preflight.catalogue(self.connection_id,self.move_id))
+        require(current == job.snapshot_payload and preflight.checksum(current)==job.snapshot_hash,
+                'The frozen invoice or mapping changed. Keep this operation blocked for investigation.')
+        job._transition('draft')
+        job._transition('queued')
+        self._schedule('Reference')
+        self.connection_id._event('Repeated preflight for unsent invoice',job.job_uuid,job.snapshot_hash)
+
     def _issue(self, kind):
         issues = self.env['gt.qbd.exception'].sudo()
         if not issues.search_count([('job_id','=',self.id),('exception_type','=',kind),('state','!=','resolved')]):
