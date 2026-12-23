@@ -25,9 +25,30 @@ def source(move):
               lambda l: (l.sequence, l.id)) if l.display_type not in ('line_note', 'line_section')]])
 
 
-def catalogue(c):
-    rows = c.env['gt.qbd.mapping'].search([('connection_id', '=', c.id), ('state', '=', 'approved')])
-    return {(m.mapping_type, m[TYPES[m.mapping_type][0]].id): m for m in rows}
+class Catalogue(dict):
+    """Request-local cache. Never carry approvals across connector callbacks."""
+    def __init__(self, c, moves):
+        from odoo.fields import Domain
+        domain = Domain('connection_id', '=', c.id) & Domain('state', '=', 'approved')
+        if moves:
+            lines = moves.line_ids
+            domain &= Domain.OR(Domain(field, 'in', records.ids) for field,records in (
+                ('partner_id', moves.commercial_partner_id), ('account_id', lines.account_id),
+                ('product_id', lines.product_id), ('tax_id', lines.tax_ids),
+                ('term_id', moves.invoice_payment_term_id)))
+        rows = c.env['gt.qbd.mapping'].search(domain)
+        super().__init__(((m.mapping_type, m[TYPES[m.mapping_type][0]].id), m) for m in rows)
+        refs = rows.remote_record_id
+        self.income = {r.remote_list_id:r for r in refs if r.record_type=='account' and r.remote_active}
+        codes = {(r.details or {}).get('SalesTaxCodeRef') for r in refs if r.record_type=='item'}
+        self.exempt = {r.remote_list_id:r for r in c.env['gt.qbd.remote.record'].search([
+            ('connection_id','=',c.id), ('record_type','=','sales_tax_code'),
+            ('remote_list_id','in',list(codes-{None})), ('remote_active','=',True)])}
+        self.checked = set()
+
+
+def catalogue(c, moves=None):
+    return Catalogue(c, moves)
 
 
 def inspect(c, move, mappings):
@@ -46,8 +67,10 @@ def inspect(c, move, mappings):
     def mapped(kind, local):
         mapping = mappings.get((kind, local.id))
         require(mapping, 'MAPPING - Approve %s for %s.' % (kind, local.display_name or 'missing source'))
-        mapping._validate_config()
-        mapping._compatible()
+        if mapping.id not in mappings.checked:
+            mapping._validate_config()
+            mapping._compatible(accounts=mappings.income)
+            mappings.checked.add(mapping.id)
         r = mapping.remote_record_id
         require(r.details.get('projection') == 3 and r.remote_edit_sequence and
                 r.seen_run_id.state == 'completed' and r.seen_run_id.connection_id == c and
@@ -112,9 +135,9 @@ def inspect(c, move, mappings):
             code = mapped('tax_code', tax).remote_list_id
         else:
             code = item.details.get('SalesTaxCodeRef')
-            ref = c.env['gt.qbd.remote.record'].search([('connection_id','=',c.id),
-                ('record_type','=','sales_tax_code'),('remote_list_id','=',code),('remote_active','=',True)])
-            require(code and ref and ref.details.get('IsTaxable') == 'false' and
+            ref = mappings.exempt.get(code)
+            require(code and ref and (ref.details or {}).get('IsTaxable') == 'false' and
+                    ref.remote_edit_sequence and ref.seen_run_id.connection_id == c and
                     c._fresh(ref.last_verified_at) and ref.seen_run_id.state == 'completed',
                     'EXEMPT - Verify non-taxable item code.')
         require(code == item.details.get('SalesTaxCodeRef'), 'TAX - Item taxability differs.')
@@ -134,6 +157,7 @@ def inspect(c, move, mappings):
             Rate=money(effective), Amount=money(amount), SalesTaxCodeRef=code))
     journal = entries.filtered(lambda l: l.display_type == 'tax')
     require((not taxes or (len(journal) == 1 and journal.tax_line_id == taxes and
+             journal.tax_repartition_line_id in taxes.invoice_repartition_line_ids and
              money(-journal.tax_base_amount) == money(taxable))) and
             all(l.tax_line_id in products.tax_ids for l in journal) and
             tax_total == cents(taxable*rate/100) == decimal(money(move.amount_tax)) ==
@@ -145,7 +169,7 @@ def inspect(c, move, mappings):
             profile.get('ItemSalesTaxRef','') == tax_item, 'CUSTOMER - Tax defaults differ.')
     number = move.name
     require(number and number != '/', 'NUMBER - Missing invoice number.')
-    reference = number if number.isascii() and number.isprintable() and len(number)<=11 else 'O'+str(move.id)
+    reference = number if number.isascii() and number.isprintable() and number.strip()==number and len(number)<=11 else 'O'+str(move.id)
     return dict(invoice_version=1, version='13.0', source=source(move), file=c.verified_company_identity,
         company=c.company_id.id, connection=c.id, move=move.id, invoice_date=str(move.invoice_date),
         accounting_date=str(move.date), ar_account=ar.account_id.id, rate=str(rate),

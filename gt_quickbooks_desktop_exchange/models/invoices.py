@@ -27,6 +27,8 @@ class Connection(models.Model):
     def _authorized_invoice(self):
         return (self.enabled and self.active and self.verified_company_identity and self.exchange_start_date
                 and self.approved_at and self.approved_by.active and self.sudo().credential_digest
+                and self.company_id in self.sudo().approved_by.company_ids
+                and self.sudo().approved_by.has_group(PREFIX+'manager')
                 and self.remote_home_currency == 'USD' and self.negotiated_qbxml_version == '13.0'
                 and self.remote_product_version == '24.0' and self.remote_product_name == 'Enterprise'
                 and self._fresh(self.last_verified_at) and self._fresh(self.last_refresh)
@@ -113,6 +115,12 @@ class Preflight(models.TransientModel):
     report = fields.Text(readonly=True)
     summary = fields.Char(readonly=True)
     eligible = fields.Integer(readonly=True)
+    results = fields.Json(readonly=True)
+    can_dispatch = fields.Boolean(compute='_can_dispatch')
+
+    def _can_dispatch(self):
+        for wizard in self:
+            wizard.can_dispatch = bool(DEVICE_VERIFIED and wizard.connection_id.invoice_ready)
 
     def action_validate(self):
         return self._evaluate(False)
@@ -133,12 +141,12 @@ class Preflight(models.TransientModel):
             require(DEVICE_VERIFIED, 'Live invoice dispatch disabled pending Desktop qualification.')
             moves.lock_for_update()
             moves.invalidate_recordset()
-        maps = preflight.catalogue(c)
+        maps = preflight.catalogue(c,moves)
         jobs = {j.move_id.id:j for j in self.env['gt.qbd.job'].search([
             ('connection_id','=',c.id), ('move_id','in',moves.ids)])}
         bound = self.env['gt.qbd.binding'].search([('connection_id','=',c.id),
             ('move_id','in',moves.ids)]).move_id
-        ready, report = [], []
+        ready, report, results = [], [], []
         counts = dict(blocked=0, already_exported=0, uncertain=0, requires_review=0)
         for move in moves:
             job = jobs.get(move.id)
@@ -163,10 +171,14 @@ class Preflight(models.TransientModel):
                     reason = str(exc) if isinstance(exc, ValidationError) else 'PRECISION - Invalid amount.'
             if status != 'eligible':
                 counts[status] += 1
+            code = status.upper()
+            if status == 'blocked':
+                code = reason.split(' - ',1)[0] if ' - ' in reason else 'PERIOD'
+            results.append(dict(move=move.id,status=status,code=code,detail=reason))
             report.append(f'{move.display_name} · {status} · {reason}')
-            c._event('Preflight '+status, str(move.id))
+            c._event('Preflight '+status+' '+code, str(move.id))
         totals = [sum(decimal(d[k]) for _,d in ready) for k in ('Subtotal','SalesTaxTotal','original')]
-        self.write(dict(report='\n'.join(report), eligible=len(ready),
+        self.write(dict(report='\n'.join(report), eligible=len(ready), results=results,
             summary=(f'{len(moves)} selected · {len(ready)} eligible · {counts["blocked"]} blocked · '
                      f'{counts["already_exported"]} exported · {counts["uncertain"]} uncertain · '
                      f'{counts["requires_review"]} review · USD {totals[0]} + {totals[1]} = {totals[2]}')))
@@ -174,6 +186,7 @@ class Preflight(models.TransientModel):
             return dict(type='ir.actions.act_window', res_model=self._name, res_id=self.id,
                         target='new', view_mode='form', name='QuickBooks preflight')
         batch = self.env['gt.qbd.batch'].sudo()._insert(dict(company_id=c.company_id.id, connection_id=c.id,
+            selected_count=len(moves), excluded_count=len(moves)-len(ready),
             requested_by=self.env.uid, document_type='customer_invoice')).with_env(self.env)
         for move, data in ready:
             job = self.env['gt.qbd.job']._enqueue(c, move, batch,
@@ -250,8 +263,19 @@ class InvoiceJob(models.Model):
         if (job.financial and job.binding_id and job.state == job.verification == 'verified'
                 and job.binding_id.verification_state == 'verified' and c.enabled and c._fresh(c.last_verified_at)
                 and c.verified_company_identity == job.snapshot_payload['file'] and not job._diverged()
+                and c._fresh(job.binding_id.last_verified_at)
+                and job.binding_id.source_fingerprint == job.source_fingerprint
+                and preflight.checksum(job.snapshot_payload) == job.snapshot_hash
+                and job.cleanup != 'review'
                 and c.mapping_revision == job.mapping_revision and not job.env['gt.qbd.exception'].search_count(
                     [('job_id','=',job.id), ('state','!=','resolved')])):
+            references = {m.mapping_type:m.remote_record_id for m in job.mapping_ids
+                          if m.state=='approved' and m.connection_id==c}
+            for kind,tag in [('customer','CustomerRef'),('receivable_account','ARAccountRef')]:
+                ref = references.get(kind)
+                if not (ref and ref.remote_active and ref.remote_list_id==job.snapshot_payload[tag]
+                        and c._fresh(ref.last_verified_at)):
+                    return False
             return job.binding_id.remote_txn_id
         return False
 
@@ -260,17 +284,39 @@ class Batch(models.Model):
     _inherit = 'gt.qbd.batch'
 
     control = fields.Text(compute='_controls')
+    selected_count = fields.Integer()
+    excluded_count = fields.Integer()
+    expected_untaxed = fields.Monetary(compute='_controls')
+    expected_tax = fields.Monetary(compute='_controls')
+    expected_total = fields.Monetary(compute='_controls')
+    acknowledged_total = fields.Monetary(compute='_controls')
+    verified_total = fields.Monetary(compute='_controls')
+    total_difference = fields.Monetary(compute='_controls')
+    sent_count = fields.Integer(compute='_controls')
+    accepted_count = fields.Integer(compute='_controls')
+    cancelled_count = fields.Integer(compute='_controls')
+    queued_count = fields.Integer(compute='_controls')
 
-    @api.depends('job_ids.state','job_ids.verification','job_ids.actual','job_ids.expected')
+    @api.depends('job_ids.state','job_ids.verification','job_ids.actual','job_ids.expected',
+                 'job_ids.untaxed','job_ids.tax','job_ids.accepted_total','job_ids.difference',
+                 'job_ids.binding_id','job_ids.dispatched_at','job_ids.financial')
     def _controls(self):
         for batch in self:
             jobs = batch.job_ids.filtered('financial')
             accepted = jobs.filtered('binding_id')
-            verified = accepted.filtered(lambda j: j.verification == 'verified')
+            verified = accepted.filtered(lambda j: j.state == j.verification == 'verified')
+            batch.queued_count = len(jobs.filtered(lambda j:j.state=='queued'))
+            batch.sent_count = len(jobs.filtered('dispatched_at'))
+            batch.accepted_count = len(accepted)
+            batch.cancelled_count = len(jobs.filtered(lambda j:j.state=='cancelled'))
+            for field, subset, key in (
+                ('expected_untaxed',jobs,'untaxed'), ('expected_tax',jobs,'tax'),
+                ('expected_total',jobs,'expected'), ('acknowledged_total',accepted,'accepted_total'),
+                ('verified_total',verified,'actual'), ('total_difference',jobs,'difference')):
+                batch[field] = float(sum(decimal(value) for value in subset.mapped(key)))
             batch.control = ('USD · queued %d · sent %d · acknowledged %d · verified %d · cancelled %d\n'
                              'Untaxed %.2f + tax %.2f = %.2f\nAcknowledged %.2f · verified %.2f · delta %.2f') % (
-                len(jobs.filtered(lambda j:j.state=='queued')), len(jobs.filtered('dispatched_at')),
-                len(accepted), len(verified), len(jobs.filtered(lambda j:j.state=='cancelled')),
-                sum(jobs.mapped('untaxed')), sum(jobs.mapped('tax')), sum(jobs.mapped('expected')),
-                sum(accepted.mapped('accepted_total')), sum(verified.mapped('actual')), sum(jobs.mapped('difference')))
+                batch.queued_count, batch.sent_count, batch.accepted_count, len(verified), batch.cancelled_count,
+                batch.expected_untaxed, batch.expected_tax, batch.expected_total,
+                batch.acknowledged_total, batch.verified_total, batch.total_difference)
 
