@@ -369,3 +369,81 @@ class TestPayments(fixture.InvoiceSetup, ExchangeCase, HttpCase):
         self.assertEqual(j.issue_ids.exception_type,'closed_payment_period')
         self.assertFalse(j.dispatched_at)
 
+
+    def test_operator_scope(self):
+        from odoo import Command
+        self.export()
+        self.operator.write({'group_ids':[Command.link(self.env.ref('account.group_account_manager').id)]})
+        p = self.pay()
+        wizard = self.as_user(self.local(self.as_user(p,self.operator)),self.operator)
+        wizard.action_queue()
+        job = p.qbd_jobs
+        self.assertEqual(self.as_user(job.allocation_ids,self.operator).read(['amount'])[0]['amount'],400)
+        for row in (job,job.allocation_ids,job.batch_id):
+            with self.assertRaises(AccessError):
+                self.as_user(row,self.viewer).read(['company_id'])
+
+    def test_lost_investigation(self):
+        self.export()
+        j, query = self.dispatch(self.pay(),self.remote(1080))
+        body = self.receipt(j)
+        self.call('closeConnection')
+        self.env.invalidate_all()
+        j.action_scan()
+        self.connect()
+        self.assertEqual(self.receive(response(self.send(),body)),100)
+        self.env.invalidate_all()
+        j.evidence_ids[0].action_check()
+        self.connect()
+        self.assertEqual(self.receive(response(self.send(),body)),100)
+        self.env.invalidate_all()
+        row = j.evidence_ids[0]
+        self.assertEqual(row.stage,'Candidate')
+        row._decide('Independent receipt and bank evidence ID 42',link=True)
+        self.assertEqual(j.state,'acknowledged')
+        for issue in j.issue_ids:
+            issue.write(dict(resolution_reason='External ID confirmed',evidence_reference='42'))
+            issue.action_resolve()
+        j.action_readback()
+        self.connect()
+        self.assertEqual(self.receive(response(self.send(),body)),85)
+        self.assertEqual(self.receive(response(self.send(),self.remote(680))),90)
+        self.cleanup(j)
+        self.assertEqual(j.state,'verified')
+        self.assertEqual(j.exact_request,query)
+        self.assertEqual(len(j.attempt_ids),1)
+
+    def test_wrong_file(self):
+        self.export()
+        p = self.pay()
+        self.local(p).action_queue()
+        self.ticket = self.call('authenticate',strUserName=self.conn.qbwc_username,strPassword=self.password)[0].text
+        self.receive(response(self.send(),HOST))
+        self.assertEqual(self.receive(response(self.send(),company(self.conn).replace('Synthetic','Another'))),-1)
+        self.env.invalidate_all()
+        self.assertFalse(p.qbd_jobs.attempt_ids)
+
+    def test_conflicting_ack(self):
+        self.export()
+        j, query = self.dispatch(self.pay(),self.remote(1080))
+        body = self.acknowledge(j,query)
+        ack = response(query,body.replace('<TxnID>P','<TxnID>Wrong')).replace('<QBXMLMsgsRs>',
+            f'<QBXMLMsgsRs messageSetStatusCode="0" newMessageSetID="{j.recovery}">')
+        self.assertEqual(self.receive(ack),-1)
+        self.env.invalidate_all()
+        self.assertEqual(j.remote_txn,'P'+str(j.id))
+        self.assertIn('duplicate_conflict',j.issue_ids.mapped('exception_type'))
+
+    def test_expired(self):
+        self.export()
+        j, query = self.dispatch(self.pay(),self.remote(1080))
+        recovery = j.recovery
+        j.dispatch_session_id._update(dict(expires_at=fixture.now()-fixture.timedelta(minutes=10)))
+        self.env['gt.qbd.connection']._expire_financial()
+        self.assertEqual(j.state,'uncertain')
+        self.assertEqual(j.recovery,recovery)
+        self.assertEqual(j.exact_request,query)
+        self.assertEqual(j.batch_id.uncertain_count,1)
+        with self.assertRaises(ValidationError):
+            j.action_revalidate()
+
