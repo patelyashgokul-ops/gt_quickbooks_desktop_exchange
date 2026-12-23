@@ -40,6 +40,15 @@ def request(kind, key, data, operation, recovery, txn=None):
     if kind == 'Cleanup':
         msg.set('oldMessageSetID', recovery)
         msg.set('onError', 'continueOnError')
+    elif kind in ('Before', 'After'):
+        rq = X.SubElement(msg, 'InvoiceQueryRq', requestID=key)
+        for allocation in data['allocations']:
+            put(rq, 'TxnID', allocation['txn'])
+        put(rq, 'IncludeLineItems', 'true')
+    elif kind == 'Add' and 'allocations' in data:
+        from .payment_xml import payment_add
+        msg.set('newMessageSetID', recovery)
+        payment_add(msg, key, data, operation)
     elif kind == 'Add':
         msg.set('newMessageSetID', recovery)
         add = X.SubElement(X.SubElement(msg, 'InvoiceAddRq', requestID=key), 'InvoiceAdd')
@@ -54,7 +63,8 @@ def request(kind, key, data, operation, recovery, txn=None):
                 put(node, tag, line[tag])
     else:
         check(kind in ('Reference', 'CustomerDate', 'Readback', 'Candidate'))
-        rq = X.SubElement(msg, 'InvoiceQueryRq', requestID=key)
+        query = 'ReceivePaymentQueryRq' if 'allocations' in data else 'InvoiceQueryRq'
+        rq = X.SubElement(msg, query, requestID=key)
         if kind == 'Reference':
             put(rq, 'RefNumber', data['RefNumber'])
         elif kind == 'CustomerDate':
