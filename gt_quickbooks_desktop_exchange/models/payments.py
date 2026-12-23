@@ -1,6 +1,6 @@
 from collections import Counter
 
-from odoo import fields, models
+from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
 from . import invoices, preflight, receipts
@@ -159,7 +159,7 @@ class Receipt(models.TransientModel):
         scope = dict(company_id=c.company_id.id, connection_id=c.id)
         batch = self.env['gt.qbd.batch'].sudo()._insert(dict(scope, selected_count=len(payments),
             excluded_count=len(payments)-len(ready), requested_by=self.env.uid, document_type='customer_payment',
-            selection_summary=summary)).with_env(self.env)
+            waiting_count=counts['waiting_for_invoice'], selection_summary=summary)).with_env(self.env)
         for p, data in ready:
             job = self.env['gt.qbd.job']._enqueue(c, p, batch,
                 mappings=self.env['gt.qbd.mapping'].browse(list(map(int, data['mappings']))))
@@ -178,6 +178,19 @@ class Batch(models.Model):
     _inherit = 'gt.qbd.batch'
 
     selection_summary = fields.Text(readonly=True)
+    expected_allocated = fields.Monetary(compute='_applied_totals')
+    verified_allocated = fields.Monetary(compute='_applied_totals')
+    waiting_count = fields.Integer(readonly=True)
+
+    @api.depends('job_ids.allocation_ids.amount', 'job_ids.state', 'job_ids.divergent',
+                 'job_ids.issue_ids.state', 'job_ids.verification')
+    def _applied_totals(self):
+        for batch in self:
+            rows = batch.job_ids.allocation_ids
+            batch.expected_allocated = float(sum(decimal(r.amount) for r in rows))
+            batch.verified_allocated = float(sum(decimal(r.amount) for r in rows
+                if r.job_id.state == r.job_id.verification == 'verified' and not r.job_id.divergent
+                and not any(i.state != 'resolved' for i in r.job_id.issue_ids)))
 
 
 class Allocation(models.Model):

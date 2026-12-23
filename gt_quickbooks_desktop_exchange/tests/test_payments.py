@@ -22,6 +22,7 @@ class TestPayments(fixture.InvoiceSetup, ExchangeCase, HttpCase):
         self.startPatcher(patch.object(invoices, 'DEVICE_VERIFIED', True))
         self.startPatcher(patch.object(payments, 'DEVICE_VERIFIED', True))
         method = self.inbound_payment_method_line
+        self.clearing = method.payment_account_id
         method.payment_account_id = method.journal_id.default_account_id
         self.approve('payment_method', method, 'Check', 'PaymentMethod', PaymentMethodType='Check')
         self.approve('deposit_account', method.payment_account_id, 'Bank', 'Account', AccountType='Bank')
@@ -287,6 +288,8 @@ class TestPayments(fixture.InvoiceSetup, ExchangeCase, HttpCase):
         self.assertEqual([d.qbd_jobs.snapshot_hash for d in docs],originals)
         self.assertEqual(self.env['account.move'].search_count([]),moves)
         self.assertEqual(j.batch_id.verified_total,10000)
+        self.assertEqual(j.batch_id.expected_allocated,10000)
+        self.assertEqual(j.batch_id.verified_allocated,10000)
         self.assertEqual(sum(j.allocation_ids.mapped('applied')),10000)
         self.assertEqual(self.local(p).results[0]['status'],'already_exported')
         self.assertEqual(docs[-1].amount_residual,2000)
@@ -344,7 +347,7 @@ class TestPayments(fixture.InvoiceSetup, ExchangeCase, HttpCase):
                 sp.rollback()
         self.conn.action_suspend_receipts()
         self.assertEqual(self.local(p).results[0]['status'],'blocked')
-        self.conn.action_approve_receipts()
+        self.as_user(self.conn,self.manager).action_approve_receipts()
         self.conn._update(dict(exchange_start_date=p.date+fixture.timedelta(days=1)))
         self.assertEqual(self.local(p).results[0]['code'],'closed_payment_period')
 
@@ -446,4 +449,98 @@ class TestPayments(fixture.InvoiceSetup, ExchangeCase, HttpCase):
         self.assertEqual(j.batch_id.uncertain_count,1)
         with self.assertRaises(ValidationError):
             j.action_revalidate()
+
+
+    def test_bank_settlement(self):
+        method = self.inbound_payment_method_line
+        clearing = self.clearing or self.env['account.account'].create(dict(
+            code='117990', name='Outstanding fixture', account_type='asset_current', reconcile=True))
+        method.payment_account_id = clearing
+        self.approve('deposit_account', clearing, 'Undeposited', 'Account',
+                     AccountType='OtherCurrentAsset', SpecialAccountType='UndepositedFunds')
+        self.export()
+        p = self.pay(1080)
+        j, query = self.dispatch(p,self.remote(1080))
+        self.assertIn('<DepositToAccountRef><ListID>Undeposited',query)
+        body = self.acknowledge(j,query)
+        self.assertEqual(self.receive(response(self.send(),body)),85)
+        self.assertEqual(self.receive(response(self.send(),self.remote(0))),90)
+        self.cleanup(j)
+        st = self.env['account.bank.statement.line'].create(dict(journal_id=p.journal_id.id,
+            date=p.date, amount=p.amount, payment_ref='Deposit', counterpart_account_id=clearing.id))
+        (p.move_id.line_ids | st.move_id.line_ids).filtered(lambda l: l.account_id == clearing).reconcile()
+        self.assertTrue(p.is_matched)
+        self.assertFalse(j._diverged())
+        self.assertEqual(self.local(p).results[0]['status'],'already_exported')
+        self.assertEqual(len(j.attempt_ids),1)
+
+    def test_lifecycle(self):
+        p = self.pay(docs=[])
+        p.action_cancel()
+        with self.assertRaises(ValidationError):
+            receipts.extract(p)
+        for values in (dict(partner_type='supplier'),dict(payment_type='outbound'),
+                       dict(partner_id=self.a.partner_id.id),dict(amount=0)):
+            draft = self.pay(post=False)
+            draft.write(values)
+            with self.assertRaises(ValidationError):
+                receipts.extract(draft)
+        self.inbound_payment_method_line.payment_account_id = False
+        p = self.pay(docs=[])
+        self.assertFalse(p.move_id)
+        with self.assertRaisesRegex(ValidationError,'missing_posted_payment_entry'):
+            receipts.extract(p)
+
+    def test_no_replacement(self):
+        self.export()
+        p = self.pay()
+        j, query = self.dispatch(p,self.remote(1080))
+        body = self.acknowledge(j,query)
+        self.receive(response(self.send(),body))
+        self.receive(response(self.send(),self.remote(680)))
+        self.cleanup(j)
+        p.move_id.line_ids.remove_move_reconcile()
+        p.action_cancel()
+        self.env['gt.qbd.connection']._expire_financial()
+        self.assertTrue(j.divergent)
+        self.assertEqual(j.issue_ids.exception_type,'payment_reversed')
+        self.assertEqual(j.exact_request,query)
+        self.assertEqual(self.local(p).results[0]['status'],'requires_review')
+
+    def test_dependency_matrix(self):
+        self.export()
+        p = self.pay()
+        inv = self.doc.qbd_jobs
+        for change in (dict(state='uncertain'),dict(verification='mismatch'),dict(divergent=True),
+                       dict(verification='pending'),dict(source_fingerprint='changed')):
+            with self.env.cr.savepoint() as sp:
+                inv._update(change)
+                self.assertEqual(self.local(p).results[0]['code'],'invoice_verification_failed')
+                sp.rollback()
+        extra = self.make()
+        other = self.pay(800,[self.doc,extra])
+        self.assertEqual(self.local(other).results[0]['status'],'waiting_for_invoice')
+        self.export(extra)
+        self.assertEqual(self.local(other).results[0]['status'],'eligible')
+
+    def test_external_balance(self):
+        self.export()
+        j = self.start(self.pay())
+        self.assertEqual(self.receive(response(self.send(),self.remote(1079))),100)
+        self.env.invalidate_all()
+        self.assertEqual(j.issue_ids.exception_type,'payment_allocation_difference')
+        self.assertFalse(j.attempt_ids)
+
+    def test_rejection(self):
+        self.export()
+        j, query = self.dispatch(self.pay(),self.remote(1080))
+        rejection = response(query,code='3140',severity='Error').replace('<QBXMLMsgsRs>',
+            f'<QBXMLMsgsRs messageSetStatusCode="0" newMessageSetID="{j.recovery}">')
+        self.assertEqual(self.receive(rejection),100)
+        self.env.invalidate_all()
+        self.assertEqual(j.state,'failed')
+        other = self.start(self.pay())
+        self.assertEqual(self.receive(response(self.send(),self.remote(1080))),65)
+        self.assertIn('ReceivePaymentAddRq',self.send())
+        self.assertNotEqual(other.recovery,j.recovery)
 

@@ -234,7 +234,10 @@
                     <field name="sent_count"/><field name="accepted_count"/><field name="cancelled_count"/>
                   </group>
                   <group string="Control totals">
-                    <field name="expected_untaxed"/><field name="expected_tax"/><field name="expected_total"/>
+                    <field name="expected_untaxed" invisible="document_type == 'customer_payment'"/><field name="expected_tax" invisible="document_type == 'customer_payment'"/>
+                    <field name="waiting_count" invisible="document_type != 'customer_payment'"/>
+                    <field name="expected_allocated" invisible="document_type != 'customer_payment'"/>
+                    <field name="verified_allocated" invisible="document_type != 'customer_payment'"/><field name="expected_total"/>
                     <field name="acknowledged_total"/><field name="verified_total"/><field name="total_difference"/>
                   </group>
                 </group>
