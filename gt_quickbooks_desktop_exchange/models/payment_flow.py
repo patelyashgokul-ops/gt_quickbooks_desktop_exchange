@@ -71,6 +71,9 @@ class Job(models.Model):
         for records in (p, p.move_id, p.move_id.line_ids.sorted('id'), p.move_id.line_ids.matched_debit_ids.sorted('id')):
             records.lock_for_update()
             records.invalidate_recordset()
+        invoices_to_check = self.allocation_ids.invoice_job_id.move_id.sorted('id')
+        invoices_to_check.lock_for_update()
+        invoices_to_check.line_ids.sorted('id').lock_for_update()
         if self._diverged():
             return False
         try:

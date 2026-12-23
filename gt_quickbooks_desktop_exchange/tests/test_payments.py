@@ -544,3 +544,59 @@ class TestPayments(fixture.InvoiceSetup, ExchangeCase, HttpCase):
         self.assertIn('ReceivePaymentAddRq',self.send())
         self.assertNotEqual(other.recovery,j.recovery)
 
+
+    def test_direct_matches(self):
+        p = self.pay(docs=[])
+        credit = p._seek_for_lines()[1]
+        debit = self.doc.line_ids.filtered(lambda l: l.account_id == credit.account_id)
+        parts = self.env['account.partial.reconcile'].create([dict(debit_move_id=debit.id,
+            credit_move_id=credit.id, amount=value, debit_amount_currency=value, credit_amount_currency=value)
+            for value in (150,250)])
+        rows = receipts.extract(p)['allocations']
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['amount'],'400.00')
+        self.assertEqual([m[0] for m in rows[0]['matches']],parts.ids)
+        for changes, reason in [
+                (dict(amount=151,debit_amount_currency=151,credit_amount_currency=151),'payment_overallocation'),
+                (dict(amount=-1),'unsupported_payment_adjustment'),
+                (dict(credit_amount_currency=149),'unsupported_payment_adjustment'),
+                (dict(draft_caba_move_vals={'pending':True}),'unsupported_payment_adjustment')]:
+            with self.env.cr.savepoint() as sp:
+                parts[0].write(changes)
+                with self.assertRaisesRegex(ValidationError,reason):
+                    receipts.extract(p)
+                sp.rollback()
+
+    def test_disallowed_destinations(self):
+        self.export()
+        p = self.pay()
+        for kind, change in (
+            ('payment_method',dict(PaymentMethodType='Cash')),
+            ('payment_method',dict(PaymentMethodType='GiftCard')),
+            ('deposit_account',dict(AccountType='OtherCurrentAsset')),
+            ('deposit_account',dict(CurrencyRef='EUR')),
+            ('receivable_account',dict(AccountType='Income'))):
+            with self.env.cr.savepoint() as sp:
+                ref = self.maps[kind].remote_record_id
+                ref._update(dict(details=dict(ref.details,**change)))
+                self.assertEqual(self.local(p).results[0]['status'],'blocked')
+                sp.rollback()
+
+    def test_recovery_conflict(self):
+        self.export()
+        j, query = self.dispatch(self.pay(),self.remote(1080))
+        ack = response(query,self.receipt(j)).replace('<QBXMLMsgsRs>',
+            '<QBXMLMsgsRs messageSetStatusCode="0" newMessageSetID="wrong">')
+        self.assertEqual(self.receive(ack),-1)
+        self.env.invalidate_all()
+        self.assertEqual(j.state,'uncertain')
+        self.assertFalse(j.binding_id)
+        self.assertEqual(j.recovery,j.attempt_ids.recovery_identifier)
+        j.action_scan()
+        self.connect()
+        self.receive(response(self.send(),code='1'))
+        self.assertEqual(self.receive(response(self.send(),code='1')),100)
+        self.env.invalidate_all()
+        self.assertEqual(j.state,'uncertain')
+        self.assertEqual(len(j.attempt_ids),1)
+

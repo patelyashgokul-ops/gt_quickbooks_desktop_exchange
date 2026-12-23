@@ -13,6 +13,7 @@ def extract(p):
     require(p.payment_type == 'inbound' and p.partner_type == 'customer' and customer
             and p.journal_id.type in ('bank', 'cash') and customer != company.partner_id,
             'unsupported_payment_type - Select an inbound customer receipt.')
+    require(p.state != 'draft', 'missing_posted_payment_entry - Post the receipt first.')
     require(p.state in ('paid', 'reconciled') and not move.reversal_move_ids and not move.reversed_entry_id,
             'payment_reversed - Check payment state and reversals.')
     require(move and move.state == 'posted' and move.move_type == 'entry' and move.origin_payment_id == p
@@ -49,7 +50,8 @@ def extract(p):
                 'incompatible_customer_allocation - Check posted customer invoice, date and reversals.')
         require(line.account_id == ar.account_id and line.balance > 0,
                 'incompatible_receivable_accounts - Match the same AR account.')
-        require(not part.exchange_move_id and not inv.tax_cash_basis_created_move_ids
+        require(not part.exchange_move_id and not part.draft_caba_move_vals
+                and not inv.tax_cash_basis_created_move_ids
                 and all(t.tax_exigibility == 'on_invoice' for t in inv.line_ids.tax_ids)
                 and inv.currency_id == line.currency_id == currency and part.amount > 0
                 and money(part.amount) == money(part.credit_amount_currency) == money(part.debit_amount_currency),

@@ -92,6 +92,7 @@ class Receipt(models.TransientModel):
         payments = self.payment_ids.exists().sorted('id')
         payments.check_access('read')
         require(payments and payments.company_id == c.company_id, 'Select one authorized company.')
+        require(len(payments) <= 500, 'Select up to 500 receipts per batch.')
         if queue:
             require(DEVICE_VERIFIED and invoices.DEVICE_VERIFIED and c._authorized_payment(),
                     'Live receipt export disabled pending Desktop qualification and approval.')
