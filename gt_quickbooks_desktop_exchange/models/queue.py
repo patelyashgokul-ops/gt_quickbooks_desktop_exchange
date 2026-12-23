@@ -329,7 +329,7 @@ class Attempt(models.Model):
             rejected = result == 'rejected'
             job._transition('failed' if rejected else 'uncertain')
             self.env['gt.qbd.exception']._raise_issue(self.connection_id,
-                'remote_rejection' if rejected else 'uncertain_transaction', job)
+                'remote_rejection' if rejected else ('uncertain_payment' if job.payment_id else 'uncertain_transaction'), job)
         self._update(dict(result=result, finished_at=fields.Datetime.now(),
                           response_hash=digest(response) if response else False))
 

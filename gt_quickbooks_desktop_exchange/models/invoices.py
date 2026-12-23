@@ -47,13 +47,13 @@ class Connection(models.Model):
     def action_disable_invoices(self):
         self._authorize()
         self._lock()
-        self._update(dict(approved_at=False, approved_by=False))
+        self._update(dict(approved_at=False, approved_by=False, receipt_approval=False, receipt_manager_id=False))
         self._event('Suspended invoice writes')
 
     def _before_edit(self, vals):
         super()._before_edit(vals)
         if vals.keys() & {'exchange_start_date','responsible_user_id','expected_name','expected_company_file'}:
-            self._update(dict(approved_at=False, approved_by=False))
+            self._update(dict(approved_at=False, approved_by=False, receipt_approval=False, receipt_manager_id=False))
 
     def _interrupt(self, reason, request_key=None):
         job = self.sudo().run_id.invoice_job_id
@@ -224,11 +224,12 @@ class InvoiceJob(models.Model):
 
     def _schedule(self, purpose, txn=None):
         self._authorize('operator')
-        self.move_id.check_access('read')
+        source = self.move_id or self.payment_id
+        source.check_access('read')
         c = self.connection_id
         c._lock()
         self._lock()
-        require(self.financial and self.company_id == c.company_id and self.move_id.company_id == c.company_id,
+        require(self.financial and self.company_id == c.company_id and source.company_id == c.company_id,
                 'Invalid financial job.')
         c._queue('invoices')
         c.run_id.sudo()._update(dict(invoice_job_id=self.id, purpose=purpose, candidate_txn=txn))
@@ -248,6 +249,8 @@ class InvoiceJob(models.Model):
         self._authorize('operator')
         self.connection_id._lock()
         self._lock()
+        if self.payment_id:
+            return self._resume_receipt()
         self.move_id.check_access('read')
         self.move_id.lock_for_update()
         self.move_id.invalidate_recordset()
@@ -286,14 +289,14 @@ class InvoiceJob(models.Model):
         self.move_id.check_access('read')
         job = self.sudo()
         c = job.connection_id
-        if (job.financial and job.binding_id and job.state == job.verification == 'verified'
+        if (job.move_id and job.financial and job.binding_id and job.state == job.verification == 'verified'
                 and job.binding_id.verification_state == 'verified' and c.enabled and c._fresh(c.last_verified_at)
                 and c.verified_company_identity == job.snapshot_payload['file'] and not job._diverged()
                 and c._fresh(job.binding_id.last_verified_at)
                 and job.binding_id.source_fingerprint == job.source_fingerprint
                 and preflight.checksum(job.snapshot_payload) == job.snapshot_hash
                 and job.cleanup != 'review'
-                and c.mapping_revision == job.mapping_revision and not job.env['gt.qbd.exception'].search_count(
+                and all(m.state == 'approved' and m.connection_id == c for m in job.mapping_ids) and not job.env['gt.qbd.exception'].search_count(
                     [('job_id','=',job.id), ('state','!=','resolved')])):
             references = {m.mapping_type:m.remote_record_id for m in job.mapping_ids
                           if m.state=='approved' and m.connection_id==c}

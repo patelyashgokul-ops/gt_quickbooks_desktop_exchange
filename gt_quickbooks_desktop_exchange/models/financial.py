@@ -2,13 +2,13 @@
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
-from .. import invoice_xml as xml
+from .. import invoice_xml as xml, payment_xml
 from ..codec import check, scalar, guid
 from . import invoices, preflight
 from .discovery import now
 from .foundation import digest, require, PREFIX
 
-STEPS = ('Reference', 'CustomerDate', 'Add', 'Readback', 'Cleanup', 'Candidate')
+STEPS = ('Reference', 'CustomerDate', 'Add', 'Readback', 'Cleanup', 'Candidate', 'Before', 'After')
 
 
 class Readback(models.Model):
@@ -32,7 +32,7 @@ class Readback(models.Model):
 
     def _review(self):
         self._authorize()
-        self.job_id.move_id.check_access('read')
+        (self.job_id.move_id or self.job_id.payment_id).check_access('read')
         self.connection_id._lock()
         self.job_id._lock()
         self._lock()
@@ -60,7 +60,10 @@ class Readback(models.Model):
             require(not self.details.get('ExternalGUID') or guid(self.details['ExternalGUID']) == guid(job.job_uuid),
                     'Conflicting external invoice identity.')
             job._bind(self.details, existing=True)
-            job._record_result(self)
+            if job.payment_id:
+                job._update(dict(verification='pending'))
+            else:
+                job._record_result(self)
         self.sudo()._update(dict(reviewed_by=self.env.uid, reason=reason, decision='linked' if link else 'unrelated'))
         self.connection_id._event('Candidate '+self.decision, job.job_uuid, self.checksum)
 
@@ -119,7 +122,7 @@ class Invoice(models.Model):
         self.binding_id._update(dict(remote_edit_sequence=details.get('EditSequence'),
             remote_reference_number=details.get('RefNumber')))
         self._update(dict(verification='pending', accepted_total=float(details.get('original',0))))
-        self.connection_id._event('Invoice bound', self.job_uuid)
+        self.connection_id._event('Payment bound' if self.payment_id else 'Invoice bound', self.job_uuid)
 
     def _record_result(self, row):
         result = row.result
@@ -182,7 +185,8 @@ class Session(models.Model):
                 self._advance()
                 return ''
         if kind=='Cleanup':
-            check(invoices.DEVICE_VERIFIED and c._authorized_invoice()
+            check((not job.payment_id or job._receipt_enabled())
+                  and invoices.DEVICE_VERIFIED and c._authorized_invoice()
                   and job.cleanup=='pending' and job.binding_id and job.verification=='verified'
                   and not job.divergent and not self.env['gt.qbd.exception'].search_count([
                       ('job_id','=',job.id),('state','!=','resolved')]))
@@ -203,7 +207,7 @@ class Session(models.Model):
             details = dict(TxnID=scalar(node,'TxnID'))
             check(len(details['TxnID']) <= 36)
             try:
-                details = xml.compare(node, job.snapshot_payload)
+                details = (payment_xml if job.payment_id else xml).compare(node, job.snapshot_payload)
                 if kind=='Readback' and job.binding_id.invoice_line_keys and (
                         details['line_ids'] != job.binding_id.invoice_line_keys):
                     details['differences'].append('line_identity')
@@ -212,7 +216,11 @@ class Session(models.Model):
                 result = 'mismatch' if details['differences'] else 'verified'
             except (ValueError, ArithmeticError):
                 result = 'unavailable'
-        summary = ' · '.join('%s %s / %s' % (k,job.snapshot_payload[k],details.get(k,'?')) for k in xml.TOTALS)
+        summary = '' if job.payment_id else ' · '.join('%s %s / %s' % (k,job.snapshot_payload[k],details.get(k,'?')) for k in xml.TOTALS)
+        if job.payment_id:
+            summary = 'USD %s / %s · applied %s · unused %s · allocation deltas %s' % (
+                job.snapshot_payload['TotalAmount'], details.get('original','?'), details.get('applied','?'),
+                details.get('unused','?'), details.get('deltas',{}))
         summary += ' · balance '+details.get('BalanceRemaining','?')+' · '+', '.join(details.get('differences',[]))
         return self.env['gt.qbd.readback']._insert(dict(connection_id=job.connection_id.id,
             company_id=job.company_id.id, run_id=self.run_id.id, job_id=job.id, stage=kind,
@@ -228,10 +236,12 @@ class Session(models.Model):
             job._update(dict(cleanup='cleared'))
             return self._finish_step(data, None)
         rs = msg[0]
-        check(rs.tag==('InvoiceAddRs' if kind=='Add' else 'InvoiceQueryRs') and 'statusMessage' in rs.attrib
+        balance = kind in ('Before','After')
+        entity = 'ReceivePayment' if job.payment_id and not balance else 'Invoice'
+        check(rs.tag==entity+('AddRs' if kind=='Add' else 'QueryRs') and 'statusMessage' in rs.attrib
               and set(rs.attrib) <= {'requestID','statusSeverity','statusCode','statusMessage','retCount'}
               and rs.get('retCount',str(len(rs)))==str(len(rs))
-              and all(n.tag=='InvoiceRet' for n in rs) and len(rs)<=50
+              and all(n.tag==entity+'Ret' for n in rs) and len(rs)<=50
               and msg.get('messageSetStatusCode','0')=='0')
         status = rs.get('statusCode'), rs.get('statusSeverity')
         next_step = None
@@ -247,15 +257,21 @@ class Session(models.Model):
                 check(status==('0','Info') and len(rs)==1)
                 row = self._comparison(job,kind,rs[0],data)
                 job._bind(row.details)
-                if row.result=='verified':
+                if not job.payment_id and row.result=='verified':
                     job.binding_id._update(dict(invoice_line_keys=row.details['line_ids']))
                 attempt._update(dict(result='accepted', finished_at=now(), response_hash=digest(data)))
-                if row.result=='mismatch':
+                if job.payment_id and row.result != 'verified':
+                    job._receipt_difference(row)
+                elif row.result=='mismatch':
                     job._issue('amount_difference' if row.details.get('originalDelta') not in ('0.00',None)
                                else 'external_record_changed')
                 next_step = 'Readback'
         else:
             check(status==('0','Info') or (status==('1','Info') and not len(rs)))
+            if balance:
+                return self._balances(job, kind, rs, data)
+            if job.payment_id and kind in ('Reference','CustomerDate'):
+                return self._receipt_search(job, kind, rs, data)
             if kind in ('Reference','CustomerDate'):
                 if len(rs):
                     for n in rs:
@@ -272,6 +288,11 @@ class Session(models.Model):
                     (self.run_id.candidate_txn if kind=='Candidate' else job.binding_id.remote_txn_id)))
                 row = self._comparison(job,kind,rs[0] if len(rs) else None,data)
                 if kind=='Readback':
+                    if job.payment_id:
+                        if row.result != 'verified':
+                            job._receipt_difference(row)
+                            return self._finish_step(data, None)
+                        return self._finish_step(data, 'After')
                     job._record_result(row)
                     if (invoices.DEVICE_VERIFIED and job.connection_id._authorized_invoice()
                             and row.result=='verified' and job.cleanup=='pending' and job._payment_identity()):
@@ -279,7 +300,7 @@ class Session(models.Model):
         return self._finish_step(data,next_step)
 
     def _finish_step(self,data,stage):
-        progress = {'CustomerDate':55,'Add':65,'Readback':80,'Cleanup':90}.get(stage,100)
+        progress = {'CustomerDate':55,'Before':60,'Add':65,'Readback':80,'After':85,'Cleanup':90}.get(stage,100)
         self.connection_id._event('Received '+self.run_id.current_query,self.request_key,digest(data),progress)
         self._update(dict(request_key=False))
         self._advance(stage)
