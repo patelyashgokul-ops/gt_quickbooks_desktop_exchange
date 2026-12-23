@@ -95,6 +95,10 @@ class TestPayments(fixture.InvoiceSetup, ExchangeCase, HttpCase):
         j = self.start(p)
         self.assertEqual(self.receive(response(self.send(),before)),65)
         query = self.send()
+        self.env.invalidate_all()
+        self.assertTrue(query,(j.state,j.divergent,self.conn.run_id.error,
+            self.env['gt.qbd.exception'].search([('job_id','=',j.id)]).mapped('exception_type'),
+            [(e.stage,e.result,e.create_date) for e in j.evidence_ids]))
         self.assertIn('ReceivePaymentAddRq',query)
         self.assertNotIn('IsAutoApply',query)
         self.assertEqual(query.count('<AppliedToTxnAdd>'),len(j.allocation_ids))
@@ -137,4 +141,124 @@ class TestPayments(fixture.InvoiceSetup, ExchangeCase, HttpCase):
                 receipts.extract(pay)
         with self.assertRaises(AccessError):
             self.as_user(self.conn,self.operator).action_approve_receipts()
+
+
+    def test_multi(self):
+        second, third = self.make(), self.make()
+        for doc in (self.doc, second, third):
+            self.export(doc)
+        p = self.pay(2360, [self.doc,second,third])
+        j, query = self.dispatch(p, ''.join(self.remote(1080,d) for d in (self.doc,second,third)))
+        self.assertEqual(sorted(j.allocation_ids.mapped('amount')), [200,1080,1080])
+        body = self.acknowledge(j,query)
+        self.assertEqual(self.receive(response(self.send(),body)),85)
+        after = self.remote(0) + self.remote(0,second) + self.remote(880,third)
+        self.assertEqual(self.receive(response(self.send(),after)),90)
+        self.cleanup(j)
+        self.assertEqual(j.batch_id.verified_total,2360)
+        self.assertEqual(third.amount_residual,880)
+
+    def test_sequential(self):
+        self.export()
+        previous = ''
+        balance = 1080
+        for amount in (300,500,280):
+            p = self.pay(amount)
+            self.local(p).action_queue()
+            self.connect()
+            self.receive(response(self.send(),code='1'))
+            self.assertEqual(self.receive(response(self.send(),previous)),60)
+            self.assertEqual(self.receive(response(self.send(),self.remote(balance))),65)
+            job = p.qbd_jobs
+            body = self.acknowledge(job,self.send())
+            previous += body
+            self.assertEqual(self.receive(response(self.send(),body)),85)
+            balance -= amount
+            self.assertEqual(self.receive(response(self.send(),self.remote(balance))),90)
+            self.cleanup(job)
+            self.assertEqual(job.state,'verified')
+        self.assertEqual(self.doc.amount_residual,0)
+
+    def test_mismatch(self):
+        self.export()
+        j, query = self.dispatch(self.pay(),self.remote(1080))
+        body = self.acknowledge(j,query)
+        self.assertEqual(self.receive(response(self.send(),body.replace('<TxnID>TX','<TxnID>WRONG'))),100)
+        self.env.invalidate_all()
+        self.assertEqual(j.verification,'mismatch')
+        self.assertTrue(j.binding_id)
+        self.assertEqual(j.batch_id.verified_total,0)
+        self.assertEqual(j.allocation_ids.delta,-400)
+
+    def test_lost_overlap(self):
+        self.export()
+        p, other = self.pay(), self.pay(300)
+        j, query = self.dispatch(p,self.remote(1080))
+        self.call('closeConnection')
+        self.env.invalidate_all()
+        self.assertEqual(j.state,'uncertain')
+        self.assertEqual(j.exact_request,query)
+        self.assertEqual(self.local(p).results[0]['status'],'uncertain')
+        with self.assertRaises(ValidationError):
+            j.action_retry()
+        self.conn._update(dict(closing_date_verified_at=fixture.now()))
+        second = self.start(other)
+        self.assertEqual(self.receive(response(self.send(),self.remote(1080))),100)
+        self.env.invalidate_all()
+        self.assertEqual(second.state,'blocked')
+        self.assertFalse(second.attempt_ids)
+
+    def test_balance_and_cutover(self):
+        self.export()
+        p = self.pay()
+        j = self.start(p)
+        self.assertEqual(self.receive(response(self.send(),self.remote(399))),100)
+        self.env.invalidate_all()
+        self.assertEqual(j.state,'blocked')
+        self.assertFalse(j.attempt_ids)
+        self.assertEqual(j.evidence_ids[0].details['expected'],'1080.00')
+
+    def test_gate_change(self):
+        self.export()
+        p = self.pay()
+        j = self.start(p)
+        self.assertEqual(self.receive(response(self.send(),self.remote(1080))),65)
+        p.move_id.line_ids.remove_move_reconcile()
+        self.assertFalse(self.send())
+        self.env.invalidate_all()
+        self.assertTrue(j.divergent)
+        self.assertFalse(j.attempt_ids)
+
+    def test_candidate(self):
+        self.export()
+        p = self.pay()
+        self.local(p).action_queue()
+        self.connect()
+        j = p.qbd_jobs
+        self.assertEqual(self.receive(response(self.send(),self.receipt(j))),100)
+        self.env.invalidate_all()
+        self.assertEqual(j.state,'blocked')
+        self.assertFalse(j.binding_id)
+        with self.assertRaises(ValidationError):
+            j.evidence_ids._decide('Equal amount is insufficient',link=True)
+
+    def test_security(self):
+        self.export()
+        p = self.pay()
+        w = self.local(p)
+        with patch.object(payments,'DEVICE_VERIFIED',False), self.assertRaises(ValidationError):
+            w.action_queue()
+        w.action_queue()
+        job = p.qbd_jobs
+        for record in (job, job.allocation_ids, job.batch_id):
+            with self.assertRaises(AccessError):
+                self.as_user(record,self.other).read(['company_id'])
+            with self.assertRaises(AccessError):
+                self.as_user(record,self.manager).unlink()
+        with self.assertRaises(AccessError):
+            self.as_user(job.allocation_ids,self.manager).write(dict(amount=1))
+        with self.assertRaises(AccessError):
+            self.as_user(job,self.manager).read(['exact_request','snapshot_payload'])
+        with self.assertRaises(AccessError):
+            self.as_user(p,self.viewer).action_qbd_preflight()
 

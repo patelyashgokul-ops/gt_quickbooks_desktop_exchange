@@ -89,7 +89,7 @@ class Job(models.Model):
                 and len(before) == len(due) == len(self.allocation_ids)
                 and {a.txn:xml.money(a.amount) for a in self.allocation_ids}
                     == {r['txn']:r['amount'] for r in data['allocations']}
-                and all(e.result == 'verified' and c._fresh(e.create_date)
+                and all(e.result == 'verified' and c._fresh(e.create_date.replace(microsecond=0))
                         and xml.decimal(e.details['BalanceRemaining']) == due[e.txn] for e in before),
                 'Payment gate closed.')
         except payments.ERRORS:
