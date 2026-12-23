@@ -49,3 +49,26 @@ The OSR checks compare generated names, declared attributes, field ordering and 
 The [SDK error tables](https://static.developer.intuit.com/resources/QBSDK_ProGuide.pdf#page=516) inform the connection messages. For 0x80040416 open the intended file or configure its full path. For 0x8004041E resolve competing access before trying again. The callback ends the session without selecting another file. Unknown HRESULT details stay outside the audit data. Company marker failures and in-session path changes raise a high-severity exception and suspend the connection. The session retains only a digest of a supplied path. Missing paths alone never establish identity.
 
 The [SDK iterator rules](https://static.developer.intuit.com/resources/QBSDK_ProGuide.pdf#page=79) govern full refresh. Each nonterminal page has a validated iterator ID. A response must consume exactly the expected number of remaining entries. No Stop request follows a zero count. Interrupted sessions restart with Start.
+
+## Phase 4 • posted customer payments
+
+Intuit sources used for the US subset include [ReceivePaymentAdd](https://developer.intuit.com/app/developer/qbdesktop/docs/api-reference/qbdesktop/receivepaymentadd), [ReceivePaymentQuery](https://developer.intuit.com/app/developer/qbdesktop/docs/api-reference/qbdesktop/receivepaymentquery), [InvoiceQuery](https://developer.intuit.com/app/developer/qbdesktop/docs/api-reference/qbdesktop/invoicequery) and the [Programmer's Guide](https://static.developer.intuit.com/resources/QBSDK_ProGuide.pdf), chapters 16 and 31. The reference pages presented a dynamic shell. The actual field checks use the downloadable [Add request](https://static.developer.intuit.com/qbSDK-current/common/newosr/qbsdk/json/ReceivePaymentAddRq.json), [Add response](https://static.developer.intuit.com/qbSDK-current/common/newosr/qbsdk/json/ReceivePaymentAddRs.json), [Query request](https://static.developer.intuit.com/qbSDK-current/common/newosr/qbsdk/json/ReceivePaymentQueryRq.json) and [Query response](https://static.developer.intuit.com/qbSDK-current/common/newosr/qbsdk/json/ReceivePaymentQueryRs.json). Download to the project .test directory before running tests/check_contract.py alongside the earlier definitions.
+
+```powershell
+curl.exe -fsSL --parallel 'https://static.developer.intuit.com/qbSDK-current/common/newosr/qbsdk/json/ReceivePayment{Add,Query}{Rq,Rs}.json' -o 'p4#1#2.json'
+```
+
+Payment jobs reuse the financial run slot and the original authentication, session, company and recovery boundaries. The internal names invoices and invoice_job_id are retained for schema compatibility. The job document type selects the serializer. Only the server can issue stages.
+
+| Stage | Request and evidence |
+|---|---|
+| Reference, CustomerDate | ReceivePaymentQuery by number, then same-day TxnDateRangeFilter and EntityFilter with ListID. Request 51 and refuse more than 50. No iterator continuation in financial mode. Exact known connector payments can be excluded after comparison. |
+| Before | InvoiceQuery with the bound TxnIDs and lines. Compare the original invoice and current expected balance. Store one comparison per target in this run. |
+| Add | One ReceivePaymentAddRq. CustomerRef, ARAccountRef, TxnDate, RefNumber, TotalAmount, PaymentMethodRef, DepositToAccountRef, ExternalGUID and repeated AppliedToTxnAdd in that order. RefNumber is limited to 20 characters. ExternalGUID requires US 9.0 or higher. Each application specifies TxnID and PaymentAmount. IsAutoApply is an alternative in the schema. Neither boolean value implements explicit applications. |
+| Readback, Candidate | ReceivePaymentQuery by exact TxnID with IncludeLineItems. Compare the header, EditSequence presence, external identity for dispatched operations, AppliedToTxnRet invoice IDs, types and Amount, computed unused amount and any returned UnusedPayment. Require exact cents. Reject duplicates, discounts, links, unexplained credit and unsupported structures. |
+| After | Reread the invoices and compare the expected post-payment balances. Persist discrepancies without changing the original invoice snapshots. |
+| Cleanup | An empty request set with the original oldMessageSetID. Only after successful verification under active authorization. |
+
+Successful Add requires correlated 0 Info, one transaction and the original message-set echo. An empty 3120 or 3140 Error response with valid recovery metadata takes the existing rejection path. Other ambiguous outcomes require investigation. A lost response never triggers replay. The same 23 hex character identifier is retained throughout. Odoo's http/router.py invokes http/retrying.py, which flushes and commits the request transaction before returning the response. No application commit or cross-callback database lock is needed.
+
+Qualification must still validate payment method semantics, account types, omitted zero fields, multi-ID results, response cardinality, external GUID and recovery echoes, permission errors and independent accounting effects. The OSR checks are structural subset checks. No licensed SDK validator or real ledger was available.
