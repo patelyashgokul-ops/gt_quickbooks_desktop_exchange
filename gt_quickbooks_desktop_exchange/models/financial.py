@@ -97,7 +97,7 @@ class Invoice(models.Model):
             self._issue('closed_period')
             return False
         try:
-            data = preflight.inspect(c, move, preflight.catalogue(c))
+            data = preflight.inspect(c, move, preflight.catalogue(c,move))
             require(invoices.DEVICE_VERIFIED and self.state=='queued' and not self.binding_id
                     and not self.dispatched_at and not self.attempt_ids and not self.exact_request
                     and not self.env['gt.qbd.binding'].search_count([('connection_id','=',c.id),
@@ -131,7 +131,8 @@ class Invoice(models.Model):
             result = 'requires_review'
         if result=='verified':
             self.binding_id._update(dict(verification_state='verified', last_verified_at=now(),
-                                         remote_edit_sequence=details['EditSequence']))
+                                         remote_edit_sequence=details['EditSequence'],
+                                         invoice_line_keys=details['line_ids']))
             if self.state=='acknowledged':
                 self._transition('verified', verified_at=now())
         else:
@@ -141,6 +142,12 @@ class Invoice(models.Model):
             self._issue('amount_difference' if any(k in details.get('differences',[]) for k in xml.TOTALS)
                         else 'external_record_changed')
         self.connection_id._event('Readback '+result, self.job_uuid, row.checksum)
+
+
+class Binding(models.Model):
+    _inherit = 'gt.qbd.binding'
+
+    invoice_line_keys = fields.Json(groups='.', exportable=False)
 
 
 class Session(models.Model):
@@ -196,6 +203,9 @@ class Session(models.Model):
             check(len(details['TxnID']) <= 36)
             try:
                 details = xml.compare(node, job.snapshot_payload)
+                if kind=='Readback' and job.binding_id.invoice_line_keys and (
+                        details['line_ids'] != job.binding_id.invoice_line_keys):
+                    details['differences'].append('line_identity')
                 if kind in ('Add','Readback') and job.dispatched_at and guid(details['ExternalGUID'])!=guid(job.job_uuid):
                     details['differences'].append('ExternalGUID')
                 result = 'mismatch' if details['differences'] else 'verified'
@@ -218,6 +228,8 @@ class Session(models.Model):
             return self._finish_step(data, None)
         rs = msg[0]
         check(rs.tag==('InvoiceAddRs' if kind=='Add' else 'InvoiceQueryRs') and 'statusMessage' in rs.attrib
+              and set(rs.attrib) <= {'requestID','statusSeverity','statusCode','statusMessage','retCount'}
+              and rs.get('retCount',str(len(rs)))==str(len(rs))
               and all(n.tag=='InvoiceRet' for n in rs) and len(rs)<=50
               and msg.get('messageSetStatusCode','0')=='0')
         status = rs.get('statusCode'), rs.get('statusSeverity')
@@ -234,6 +246,8 @@ class Session(models.Model):
                 check(status==('0','Info') and len(rs)==1)
                 row = self._comparison(job,kind,rs[0],data)
                 job._bind(row.details)
+                if row.result=='verified':
+                    job.binding_id._update(dict(invoice_line_keys=row.details['line_ids']))
                 attempt._update(dict(result='accepted', finished_at=now(), response_hash=digest(data)))
                 if row.result=='mismatch':
                     job._issue('amount_difference' if row.details.get('originalDelta') not in ('0.00',None)

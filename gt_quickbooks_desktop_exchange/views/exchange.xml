@@ -216,7 +216,7 @@
                 <field name="document_type" readonly="1"/>
                 <field name="total_count" readonly="1"/>
                 <field name="pending_count" readonly="1"/>
-                <field name="completed_count" readonly="1"/><field name="control"/>
+                <field name="completed_count" readonly="1"/>
                 <field name="blocked_count" readonly="1"/>
                 <field name="failed_count" readonly="1"/>
                 <field name="uncertain_count" readonly="1"/>
@@ -225,6 +225,16 @@
                 <field name="requested_at" readonly="1"/>
                 <field name="currency_id" readonly="1"/>
             </group></group>
+                <group invisible="not selected_count" string="Invoice reconciliation">
+                  <group string="Selection and dispatch">
+                    <field name="selected_count"/><field name="excluded_count"/><field name="queued_count"/>
+                    <field name="sent_count"/><field name="accepted_count"/><field name="cancelled_count"/>
+                  </group>
+                  <group string="Control totals">
+                    <field name="expected_untaxed"/><field name="expected_tax"/><field name="expected_total"/>
+                    <field name="acknowledged_total"/><field name="verified_total"/><field name="total_difference"/>
+                  </group>
+                </group>
                 <field name="job_ids" readonly="1"/>
             </sheet></form>
         </field>

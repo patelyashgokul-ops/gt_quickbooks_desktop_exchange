@@ -86,6 +86,15 @@ def compare(node, data):
     differences = [k for k in HEADER if actual[k] != data.get(k, '')]
     if not actual['EditSequence'] or value(node, 'IsPending') != 'false':
         differences.append('posting')
+    if node.find('CurrencyRef') is not None and scalar(node,'CurrencyRef/FullName',False) not in (
+            'USD','US Dollar','United States Dollar'):
+        differences.append('currency')
+    if actual['BalanceRemaining']:
+        actual['BalanceRemaining'] = money(actual['BalanceRemaining'])
+    if value(node,'IsTaxIncluded')=='true' or value(node,'IsFinanceCharge')=='true':
+        differences.append('structure')
+    if value(node,'SalesTaxPercentage') and decimal(value(node,'SalesTaxPercentage')) != decimal(data['rate']):
+        differences.append('rate')
     if node.xpath('InvoiceLineGroupRet|DiscountLineRet|SalesTaxLineRet|ShippingLineRet'):
         differences.append('structure')
     for key in TOTALS[:2]:
@@ -96,10 +105,14 @@ def compare(node, data):
         if actual[key] != data[key]:
             differences.append(key)
     lines = node.findall('InvoiceLineRet')
+    actual['line_ids'] = [value(row,'TxnLineID') for row in lines]
+    if len(set(actual['line_ids'])) != len(lines):
+        differences.append('duplicate_line_id')
     if len(lines) != len(data['lines']):
         differences.append('count')
     for i, (row, expected) in enumerate(zip(lines, data['lines']), 1):
-        if (value(row, 'UnitOfMeasure') or not value(row, 'TxnLineID')
+        if (value(row, 'UnitOfMeasure') or row.find('OverrideUOMSetRef') is not None
+                or not value(row, 'TxnLineID') or row.find('RatePercent') is not None
                 or any(value(row, key) != expected[key] for key in ('ItemRef', 'SalesTaxCodeRef'))
                 or any(decimal(value(row, key)) != decimal(expected[key])
                        for key in ('Quantity', 'Rate', 'Amount'))):

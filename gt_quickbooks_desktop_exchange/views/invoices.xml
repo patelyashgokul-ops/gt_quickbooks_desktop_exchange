@@ -4,12 +4,14 @@
     <field name="arch" type="xml">
       <form>
         <group><field name="connection_id" readonly="1"/><field name="move_ids" widget="many2many_tags" readonly="1"/></group>
-        <div class="alert alert-info" role="alert">Local checks only. Desktop verification is pending. Live dispatch is disabled.</div>
+        <field name="can_dispatch" invisible="1"/>
+        <div class="alert alert-info" role="alert" invisible="can_dispatch">Local checks only. Live dispatch requires manager approval and Desktop qualification.</div>
+        <div class="alert alert-info" role="alert" invisible="not can_dispatch">Eligible invoices still require remote duplicate checks and financial verification.</div>
         <h4><field name="summary" nolabel="1"/></h4>
         <field name="report" nolabel="1"/>
         <footer>
           <button name="action_validate" type="object" string="Run again"/>
-          <button name="action_queue" type="object" string="Queue eligible invoices" class="btn-primary" invisible="not eligible"/>
+          <button name="action_queue" type="object" string="Queue eligible invoices" class="btn-primary" invisible="not eligible or not can_dispatch"/>
           <button special="cancel" string="Close"/>
         </footer>
       </form>

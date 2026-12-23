@@ -88,22 +88,27 @@ class Batch(models.Model):
     failed_count = fields.Integer(compute='_summary', store=True)
     uncertain_count = fields.Integer(compute='_summary', store=True)
 
-    @api.depends('job_ids.state')
+    @api.depends('job_ids.state','job_ids.verification','job_ids.divergent')
     def _summary(self):
         for row in self:
             counts = Counter(job.state for job in row.job_ids)
             row.total_count = sum(counts.values())
-            row.completed_count = counts['verified']
+            exceptions = row.job_ids.filtered(lambda job:job.financial and (
+                job.divergent or job.verification in ('mismatch','unavailable','remote_missing','requires_review')))
+            row.completed_count = counts['verified'] - len(exceptions.filtered(lambda job:job.state=='verified'))
             row.blocked_count = counts['blocked']
             row.failed_count = counts['failed']
             row.uncertain_count = counts['uncertain']
-            row.pending_count = sum(counts[s] for s in ('draft', 'queued', 'retryable', 'in_flight', 'acknowledged'))
+            row.pending_count = sum(counts[s] for s in ('draft', 'queued', 'retryable', 'in_flight', 'acknowledged')) - len(
+                exceptions.filtered(lambda job:job.state=='acknowledged'))
             if not counts:
                 row.state = 'draft'
             elif counts['cancelled'] == row.total_count:
                 row.state = 'cancelled'
-            elif counts['verified'] == row.total_count:
+            elif row.completed_count == row.total_count:
                 row.state = 'completed'
+            elif exceptions and not row.pending_count:
+                row.state = 'completed_with_exceptions'
             elif counts['acknowledged'] or counts['in_flight']:
                 row.state = 'processing'
             elif row.pending_count:

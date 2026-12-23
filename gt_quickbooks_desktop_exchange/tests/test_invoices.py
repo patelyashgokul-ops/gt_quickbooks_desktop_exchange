@@ -208,6 +208,7 @@ class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
             f'<QBXMLMsgsRs messageSetStatusCode="0" newMessageSetID="{self.job.recovery}">')
 
     def test_http_invoice(self):
+        entries = self.env['account.move'].search_count([])
         query=self.dispatch()
         self.assertIn('Part &amp; service',query)
         self.assertEqual(self.job.exact_request,query)
@@ -226,12 +227,18 @@ class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
         self.assertEqual(self.job.actual,1080)
         self.assertEqual(self.wizard().eligible,0)
         self.assertEqual(self.job.cleanup,'cleared')
+        self.assertEqual(self.env['account.move'].search_count([]),entries)
+        self.assertEqual(self.job.batch_id.verified_total,1080)
+        self.assertEqual(self.job.batch_id.acknowledged_total,1080)
+        self.assertEqual(self.job.binding_id.invoice_line_keys,['1','2'])
 
     def test_lost(self):
         query=self.dispatch()
         self.call('closeConnection')
         self.env.invalidate_all()
         self.assertEqual(self.job.state,'uncertain')
+        self.assertEqual(self.job.batch_id.uncertain_count,1)
+        self.assertEqual(self.job.batch_id.verified_total,0)
         self.assertEqual(self.job.exact_request,query)
         self.assertEqual(self.wizard().eligible,0)
         self.assertFalse(self.job._payment_identity())
@@ -250,6 +257,8 @@ class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
         self.assertEqual(self.receive(self.ack(self.dispatch(),code='3140',severity='Error')),100)
         self.env.invalidate_all()
         self.assertEqual(self.job.state,'failed')
+        self.assertEqual(self.job.batch_id.acknowledged_total,0)
+        self.assertEqual(self.job.batch_id.verified_total,0)
         self.assertFalse(self.job.binding_id)
 
     def test_candidate(self):
@@ -266,6 +275,9 @@ class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
         self.env.invalidate_all()
         self.assertEqual(self.job.binding_id.remote_txn_id,'TX')
         self.assertEqual(self.job.difference,-5)
+        self.assertEqual(self.job.batch_id.total_difference,-5)
+        self.assertEqual(self.job.batch_id.state,'completed_with_exceptions')
+        self.assertEqual(self.job.batch_id.pending_count,0)
         self.assertEqual(self.job.verification,'mismatch')
         self.assertFalse(self.job._payment_identity())
 
@@ -446,6 +458,8 @@ class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
         wizard.action_queue()
         batch = self.doc.qbd_jobs.batch_id
         self.assertEqual(batch.total_count,2)
+        self.assertEqual((batch.selected_count,batch.excluded_count),(3,1))
+        self.assertEqual((batch.expected_untaxed,batch.expected_tax,batch.expected_total),(1225,98,1323))
         self.assertIn('1323.00', batch.control)
         wizard.action_queue()
         self.assertEqual(len(self.doc.qbd_jobs),1)
@@ -561,4 +575,57 @@ class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
         self.assertEqual(self.job.exact_request,original)
         self.assertFalse(self.job.binding_id)
         self.assertEqual(self.wizard().eligible,0)
+
+    def test_truncated_search(self):
+        self.begin()
+        query = self.send()
+        self.assertEqual(self.receive(response(query,code='1',iteratorRemainingCount='1')),-1)
+        self.env.invalidate_all()
+        self.assertFalse(self.job.exact_request)
+        self.assertEqual(self.job.state,'blocked')
+
+    def test_line_identity(self):
+        self.assertEqual(self.receive(self.ack(self.dispatch())),80)
+        altered = self.returned().replace('<TxnLineID>1<','<TxnLineID>9<')
+        self.assertEqual(self.receive(response(self.send(),altered)),100)
+        self.env.invalidate_all()
+        self.assertEqual(self.job.verification,'mismatch')
+        self.assertIn('line_identity',self.job.evidence_ids[0].details['differences'])
+        self.assertFalse(self.job._payment_identity())
+        self.assertEqual(self.job.batch_id.verified_total,0)
+
+    def test_permission_withdrawn(self):
+        from odoo import Command
+        self.begin()
+        self.manager.write({'group_ids':[Command.unlink(self.env.ref(
+            'gt_quickbooks_desktop_exchange.group_qbd_manager').id)]})
+        for _ in range(2):
+            self.assertGreater(self.receive(response(self.send(),code='1')),0)
+        self.assertFalse(self.send())
+        self.env.invalidate_all()
+        self.assertFalse(self.job.attempt_ids)
+        self.assertEqual(self.job.state,'blocked')
+
+    def test_invoice_browser(self):
+        from odoo import Command
+        self.operator.write({'group_ids':[Command.link(self.env.ref('account.group_account_manager').id)]})
+        self.browser_js('/odoo/account.move/%s' % self.doc.id, """
+            (async () => {
+                async function waitFor(selector) {
+                    for (let i=0; i<200; i++) {
+                        const element = document.querySelector(selector);
+                        if (element && element.getClientRects().length) return element;
+                        await new Promise(resolve => setTimeout(resolve, 100));
+                    }
+                    throw new Error('Missing '+selector);
+                }
+                (await waitFor("button[name='action_qbd_preflight']")).click();
+                const report = await waitFor(".modal [name='report']");
+                if (!report.innerText.includes('1080.00') || !report.innerText.includes('remote checks pending'))
+                    throw new Error('Expected preflight results missing');
+                if (document.querySelector(".modal button[name='action_queue']")?.getClientRects().length)
+                    throw new Error('Dispatch must stay locked');
+                console.log('test successful');
+            })().catch(error => console.error(error.message));
+        """, login=self.operator.login, timeout=90)
 
