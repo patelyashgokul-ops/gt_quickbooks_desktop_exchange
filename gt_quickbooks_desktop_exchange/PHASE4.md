@@ -39,13 +39,13 @@ $a=@('odoo-20.0/odoo-bin','-c','odoo-20.0/odoo.conf','-d',$env:QBD_DISPOSABLE,
 .venv/Scripts/python @a -i $m "--test-tags=/$m" --logfile=.test/p4base.log
 .venv/Scripts/python @a -u $m "--test-tags=/${m}:TestPayments" --logfile=.test/p4first.log
 .venv/Scripts/python @a "--test-tags=/${m}:TestPayments" --logfile=.test/p4second.log
-.venv/Scripts/python @a -u $m "--test-tags=/$m" --logfile=.test/p4close.log
+.venv/Scripts/python @a -u $m "--test-tags=/$m" --logfile=.test/p4finish.log
 .venv/Scripts/python .test/p4validate.py
 .venv/Scripts/python custom_addons/gt_quickbooks_desktop_exchange/tests/check_contract.py
-$env:QBD_DISPOSABLE='gtqbd_p1_a2123da27b8f4280980bc514e8e977ab'
+$env:QBD_DISPOSABLE='gtqbd_p1_b2123da27b8f4280980bc514e8e977ab'
 $a[4]=$env:QBD_DISPOSABLE
-$a[-1]='--http-port=18215'
-.venv/Scripts/python @a -i $m --no-http --logfile=.test/p4install.log
+$a[-1]='--http-port=18216'
+.venv/Scripts/python @a -i $m --no-http --logfile=.test/p4new.log
 ```
 
 The local .test/p4migration.py helper copied the documented Phase 3 disposable template gtqbd_p1_52e4322ab9a74b618022e381c351afd6 to a new database. The old template contained no binding. The seed operation added one explicitly synthetic invoice binding to the clone to exercise retention. It provides no remote evidence. The before/after checks compared IDs and digests of connection identity, job UUID/state/key/snapshot, audit payload hashes, mapping state and reference, and invoice binding identity. All 7 connections, 7 jobs including 4 snapshots, 161 events, 4 mappings and 1 synthetic binding matched following upgrade from 20.0.3.0.0 to 20.0.4.0.0.
