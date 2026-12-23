@@ -1,6 +1,16 @@
 # Phase 4 • customer payment exchange
 
+**PHASE 4 COMPLETE — READY FOR PHASE 5** within the documented local scope.
+
 **REAL QUICKBOOKS FINANCIAL INTEROPERABILITY NOT VERIFIED — MANDATORY PUBLICATION GATE REMAINS OPEN**
+
+## Final results
+
+**163 distinct addon tests passed across the full run and one targeted retest. Zero unresolved test failures, zero errors and no skipped addon methods.** The ten Phase 4 Desktop scenarios A—J were not run. The nine earlier invoice device cases also remain outstanding.
+
+The last complete run, p4finish.log, recorded 162 passes and one failure out of 163. All 34 TestPayments methods passed, as did both PostgreSQL payment races. The single failure was TestTransport.test_http. Its temporary logger saw no message even though the HTTP access record was present in the server log. The response can reach the client before the worker finishes logging. The test now waits up to five seconds for the connector access record before detaching its handler. Both the nonempty-log and secret-exclusion assertions remain. No production behavior changed after that run. The isolated rerun in p4http.log passed one of one. The whole suite was not rerun after that test-only fix.
+
+The USD 10,000 demonstration produced a single simulated Add with USD 5,000, 4,000 and 1,000 applied and USD 2,000 open on the third invoice. A separate test matched a real Odoo bank statement to the clearing line after verification and found the original job still had one attempt. All Desktop responses were synthetic.
 
 ## Environment and scope
 
@@ -25,7 +35,7 @@ The [administrator guide](PAYMENTS.md) describes eligible payments, exclusions, 
 
 New production files are payment_xml.py, models/receipts.py, models/payments.py, models/payment_flow.py and views/payments.xml. Updated __manifest__.py, invoice_xml.py, models/__init__.py, models/discovery.py, models/financial.py, models/foundation.py, models/invoices.py, models/preflight.py, models/queue.py, models/references.py, security/ir.access.csv, views/exchange.xml and views/invoices.xml.
 
-Added tests/test_payments.py, PAYMENTS.md, P4_TESTS.md and this report. Updated tests/__init__.py, tests/test_invoices.py, tests/test_concurrency.py, tests/check_contract.py, README.md, PROTOCOL.md and ACCEPTANCE.md.
+Added tests/test_payments.py, PAYMENTS.md, P4_TESTS.md and this report. Updated tests/__init__.py, tests/test_invoices.py, tests/test_concurrency.py, tests/test_protocol.py, tests/check_contract.py, README.md, PROTOCOL.md and ACCEPTANCE.md.
 
 ## Reproduction and data retention
 
@@ -46,6 +56,10 @@ $env:QBD_DISPOSABLE='gtqbd_p1_b2123da27b8f4280980bc514e8e977ab'
 $a[4]=$env:QBD_DISPOSABLE
 $a[-1]='--http-port=18216'
 .venv/Scripts/python @a -i $m --no-http --logfile=.test/p4new.log
+$env:QBD_DISPOSABLE='gtqbd_p1_82123da27b8f4280980bc514e8e977ab'
+$a[4]=$env:QBD_DISPOSABLE
+$a[-1]='--http-port=18213'
+.venv/Scripts/python @a "--test-tags=/${m}:TestTransport.test_http" --logfile=.test/p4http.log
 ```
 
 The local .test/p4migration.py helper copied the documented Phase 3 disposable template gtqbd_p1_52e4322ab9a74b618022e381c351afd6 to a new database. The old template contained no binding. The seed operation added one explicitly synthetic invoice binding to the clone to exercise retention. It provides no remote evidence. The before/after checks compared IDs and digests of connection identity, job UUID/state/key/snapshot, audit payload hashes, mapping state and reference, and invoice binding identity. All 7 connections, 7 jobs including 4 snapshots, 161 events, 4 mappings and 1 synthetic binding matched following upgrade from 20.0.3.0.0 to 20.0.4.0.0.
@@ -88,3 +102,4 @@ Intermediate runs retained in the project .test directory are diagnostic evidenc
 | P4-15 | Administrator guide, protocol notes, scenario register and AC-01 through AC-45. |
 
 The local scope cannot establish genuine payment posting, tax or revenue effects, AR reduction, deposit destination, or the absence of duplicate Desktop transactions. No independent QuickBooks ledger evidence exists. Desktop A–J and the earlier invoice device checks remain release blockers.
+
