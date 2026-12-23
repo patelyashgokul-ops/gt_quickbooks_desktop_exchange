@@ -21,9 +21,15 @@ In **QuickBooks history**, follow queued → in flight → acknowledged → veri
 ## Exceptions
 
 - A reference collision or any invoice for the same customer and date stops automatic creation. Managers can open the candidate in history, request exact TxnID verification and document independent evidence before linking. Resolve other candidates individually. Marking unrelated never permits another Add. Review the original invoice, account, line items, dates, totals, identity and external records.
-- A stale snapshot, changed cutoff or missing mapping blocks dispatch. Refresh evidence and investigate. There is no force export or replacement job. The current build requires engineering review of blocked operations before any supported requeue.
+- A stale snapshot, changed cutoff or missing mapping blocks dispatch. Refresh evidence and investigate. After qualification, **Recheck unsent invoice** can reopen the same blocked job only if there is no dispatch, attempt, cleanup state, binding or source divergence. Resolve exceptions with evidence, review candidates and restore valid approvals first. The fresh snapshot must match exactly. The connector keeps the original operation ID and repeats both remote searches. Any recurring collision blocks again. There is no force export or replacement job.
 - A lost response, unknown status or inconsistent recovery ID can mean the invoice exists. **Never re-export it manually.** Preserve the request, checksum, file identity, time and recovery ID. Use **Find existing invoices**. No result is inconclusive. Do not clear recovery data, replay, or change a binding. Cleanup runs separately for matching verified Adds. Failed cleanup requires review. No automatic replay is implemented.
 - Compare source, snapshot and Desktop evidence with the responsible accountant. Record a reason and independent evidence when resolving exceptions. Resolution alone cannot verify a transaction. Never edit a posted amount to clear an exchange difference.
+
+## Batch and readback controls
+
+The batch records the complete selection count and excluded count. Expected totals cover only eligible invoices. Acknowledged totals sum the bound responses, including any differences awaiting review. Verified totals exclude mismatches and source divergence. A missing remote transaction has no confirmed amount. Inspect its comparison record before interpreting a displayed zero. A batch with only terminal discrepancies shows **Completed with exceptions**.
+
+Readback compares the ordered QuickBooks line IDs with the first accepted line identities, even when the replacement lines have the same amounts. A duplicate ID, unexpected currency, tax rate or unit can trigger investigation. Suspending invoice writes still permits authorized readback on an active verified connection. Recovery cleanup waits for write authorization and qualification.
 
 ## Reproducible simulated demonstration
 

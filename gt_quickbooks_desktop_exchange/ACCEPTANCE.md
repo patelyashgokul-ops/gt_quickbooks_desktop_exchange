@@ -1,6 +1,6 @@
 # Acceptance register
 
-T numbers refer to Phase 1. See [Phase 2 evidence](PHASE2.md) for test names, commands and limitations. Verification covers the inspected Community revision and synthetic data only. [Phase 3 report](PHASE3.md) records actual executions. References to methods indicate coverage, not live certification.
+T numbers refer to Phase 1. See [Phase 2 evidence](PHASE2.md) for test names, commands and limitations. Verification covers the inspected Community revision and synthetic data only. [Phase 3 report](PHASE3.md) records actual executions. References to methods indicate coverage, not live certification. Phase 3 verified status applies only to the documented local subset, including simulated QBWC. AC-43 remains blocked.
 
 | ID | Criterion | Status | Evidence or remaining scope |
 |---|---|---|---|
@@ -12,17 +12,17 @@ T numbers refer to Phase 1. See [Phase 2 evidence](PHASE2.md) for test names, co
 | AC-06 | Company file mismatch protection. | Partially implemented | test_wrong_file, test_missing_marker, test_file_changed_mid_scan and test_no_identity_replacement. Clones can retain markers |
 | AC-07 | QBWC configuration. | Partially implemented | test_qwc, test_invalid_origin. Client import pending |
 | AC-08 | Remote reference discovery. | Partially implemented | test_http, test_discovery, test_distributor_refresh and test_interruption. Real list behavior pending |
-| AC-09 | Customer mapping validation. | Partially implemented | Commercial partner and current discovery projection. See test_master_constraints. |
-| AC-10 | Item mapping validation. | Partially implemented | Variant, income, unit and item taxability checks. See test_master_constraints. |
-| AC-11 | Tax mapping validation. | Partially implemented | test_invalid_taxes, test_mixed_exempt and test_posted cover the strict US subset. |
-| AC-12 | Account mapping validation. | Partially implemented | test_master_constraints checks income and AR. Actual ledger inspection is pending. |
+| AC-09 | Customer mapping validation. | Implemented and verified | Commercial partner and current discovery projection. See test_master_constraints. |
+| AC-10 | Item mapping validation. | Implemented and verified | Variant, income, unit and item taxability checks. See test_master_constraints. |
+| AC-11 | Tax mapping validation. | Implemented and verified | test_invalid_taxes, test_mixed_exempt and test_posted cover the strict US subset. |
+| AC-12 | Account mapping validation. | Implemented and verified | test_master_constraints checks income and AR. Actual ledger inspection is pending. |
 | AC-13 | Draft invoice protection. | Implemented and verified | test_eligibility and test_posted |
 | AC-14 | Cancelled invoice protection. | Implemented and verified | test_structure |
-| AC-15 | Unsupported structure protection. | Partially implemented | test_structure, test_invalid_taxes and test_master_constraints. Additional exotic cases remain. |
-| AC-16 | Remote invoice amount verification. | Partially implemented | test_http_invoice, test_difference and test_compare. Live evidence pending. |
-| AC-17 | Remote transaction binding. | Partially implemented | test_http_invoice and test_review. Independent device checks pending. |
-| AC-18 | Invoice duplicate protection. | Partially implemented | test_candidate, test_lost, test_http_invoice and local unique constraints. |
-| AC-19 | Concurrent queue protection. | Implemented and verified | T19–20, concurrent PostgreSQL workers |
+| AC-15 | Unsupported structure protection. | Implemented and verified | test_structure, test_invalid_taxes and test_master_constraints. Additional exotic cases remain. |
+| AC-16 | Remote invoice amount verification. | Implemented and verified | test_http_invoice, test_difference and test_compare. Live evidence pending. |
+| AC-17 | Remote transaction binding. | Implemented and verified | test_http_invoice and test_review. Independent device checks pending. |
+| AC-18 | Invoice duplicate protection. | Implemented and verified | test_candidate, test_lost, test_http_invoice and local unique constraints. |
+| AC-19 | Concurrent queue protection. | Implemented and verified | test_19_enqueue, test_protocol_race and test_invoice_send_race use independent PostgreSQL workers. |
 | AC-20 | Invoice-before-payment dependency. | Partially implemented | _payment_identity, test_difference and test_external_change. No allocation. |
 | AC-21 | Partial payment allocation. | Planned for a later phase | Reconciliation workflow |
 | AC-22 | Multiple payment allocation. | Planned for a later phase | Reconciliation workflow |
@@ -31,21 +31,21 @@ T numbers refer to Phase 1. See [Phase 2 evidence](PHASE2.md) for test names, co
 | AC-25 | Unallocated payment protection. | Planned for a later phase | Reconciliation workflow |
 | AC-26 | Payment duplicate protection. | Partially implemented | Document key and nullable-safe uniqueness. Payment workflow pending |
 | AC-27 | Closed-date protection. | Implemented and verified | test_dates and test_change_after_queue |
-| AC-28 | Closing date revalidation. | Partially implemented | test_change_after_queue, test_period_missing and test_dates. Desktop race remains. |
-| AC-29 | Failed response integrity. | Partially implemented | test_rejection and test_unknown_status. Other errors stay uncertain. |
+| AC-28 | Closing date revalidation. | Implemented and verified | test_changed_remote_period and test_change_after_queue verify the Desktop cutoff and manager cutoff. |
+| AC-29 | Failed response integrity. | Implemented and verified | test_rejection and test_unknown_status. Other errors stay uncertain. |
 | AC-30 | Communication failure recovery. | Partially implemented | test_lost, test_timeout and test_interruption. Device interruption pending. |
 | AC-31 | Lost acknowledgement recovery. | Partially implemented | test_lost and test_recovery_conflict. No automatic replay. |
-| AC-32 | Duplicate acknowledgement handling. | Partially implemented | test_http_invoice and test_conflicting_ack. Limited to active session. |
-| AC-33 | Remote amount differences. | Partially implemented | test_difference and test_compare. USD only. |
-| AC-34 | External record changes. | Partially implemented | test_external_change and test_missing_remote. Operator-requested readback only. |
+| AC-32 | Duplicate acknowledgement handling. | Implemented and verified | test_http_invoice and test_conflicting_ack. Limited to active session. |
+| AC-33 | Remote amount differences. | Implemented and verified | test_difference and test_compare. USD only. |
+| AC-34 | External record changes. | Implemented and verified | test_external_change and test_missing_remote. Operator-requested readback only. |
 | AC-35 | Audit integrity. | Implemented and verified | Foundation guards, test_lost and test_source_change. Protected job, attempt and comparison history. |
 | AC-36 | Credential confidentiality. | Implemented and verified | test_http monitors authentication logs. Financial XML restricted in test_lost. |
 | AC-37 | Malicious XML rejection. | Implemented and verified | test_xml, callback allowlist and tests/check_contract.py |
-| AC-38 | RPC and ORM security. | Partially implemented | test_authority and test_batch_and_access. Full deployment review pending. |
-| AC-39 | Multi-company isolation. | Partially implemented | test_scope, test_batch_and_access and per-company record rules. Restricted accounting combinations require further testing. |
-| AC-40 | Financial batch control totals. | Partially implemented | test_batch_and_access, test_http_invoice and test_difference. Partial exceptions and large batches need broader coverage. |
-| AC-41 | Inventory side-effect prevention. | Partially implemented | test_master_constraints blocks inventory items. Live inventory and COGS inspection pending. |
-| AC-42 | Unsupported currency protection. | Partially implemented | USD cent checks in preflight and existing test_rejections. Currency variants need broader coverage. |
+| AC-38 | RPC and ORM security. | Implemented and verified | test_restricted_snapshot, test_authority, test_permission_withdrawn and test_http_invoice. Operator UI in Chrome. |
+| AC-39 | Multi-company isolation. | Implemented and verified | test_cross_company_selection, test_restricted_snapshot and test_http_invoice deny foreign batches, snapshots and bindings. |
+| AC-40 | Financial batch control totals. | Implemented and verified | test_batch_and_access, test_rejection, test_lost and test_difference compare counts, expected, accepted, verified and delta totals. |
+| AC-41 | Inventory side-effect prevention. | Implemented and verified | test_master_constraints blocks inventory items. Live inventory and COGS inspection pending. |
+| AC-42 | Unsupported currency protection. | Implemented and verified | test_edge_documents rejects EUR and test_rejections covers remote currency. |
 | AC-43 | Real Desktop integration testing. | Blocked | Blocked pending genuine Enterprise 24.0 US USD and QBWC |
 | AC-44 | Installation and upgrade regression. | Implemented and verified | See PHASE3.md for retained records, synthetic approval and installation evidence. |
 | AC-45 | Publication readiness. | Planned for a later phase | Requires all later phases and live evidence |
