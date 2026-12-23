@@ -347,7 +347,7 @@ class ExceptionRecord(models.Model):
     def _severity(self):
         for issue in self:
             issue.severity = 'high' if issue.exception_type in (
-                'company_file_mismatch', 'duplicate_conflict', 'uncertain_transaction') else 'review'
+                'company_file_mismatch', 'duplicate_conflict', 'uncertain_transaction', 'uncertain_payment') else 'review'
 
     job_id = fields.Many2one('gt.qbd.job', index=True, check_company=True, ondelete='restrict')
     batch_id = fields.Many2one(related='job_id.batch_id')
@@ -355,7 +355,13 @@ class ExceptionRecord(models.Model):
         'connection_error authentication_error company_file_mismatch missing_mapping invalid_mapping '
         'unsupported_document unsupported_currency closed_period dependency_missing duplicate_conflict '
         'source_changed remote_rejection uncertain_transaction amount_difference payment_allocation_difference '
-        'external_record_changed'), required=True)
+        'unsupported_payment_type missing_posted_payment_entry unsupported_receipt_recognition '
+        'missing_customer_mapping invalid_payment_method invalid_receivable_account invalid_deposit_destination '
+        'missing_invoice_binding invoice_verification_failed incompatible_customer_allocation '
+        'incompatible_receivable_accounts unsupported_payment_adjustment unallocated_payment payment_overallocation '
+        'remote_balance_insufficient closed_payment_period existing_payment_conflict uncertain_payment '
+        'payment_amount_difference payment_source_changed payment_reversed remote_payment_missing '
+        'remote_payment_changed external_record_changed'), required=True)
     state = fields.Selection(choices('open investigating resolved'), default='open', required=True, index=True)
     responsible_user_id = fields.Many2one('res.users', check_company=True)
     detected_at = fields.Datetime(default=fields.Datetime.now)
@@ -372,9 +378,9 @@ class ExceptionRecord(models.Model):
             job_id=job.id if job else False))
         owner = issue.responsible_user_id
         if (job and job.financial and owner and owner.active and job.company_id in owner.company_ids and
-                job.move_id.with_context({}, allowed_company_ids=[job.company_id.id]).with_user(owner).has_access('read') and
+                (job.move_id or job.payment_id).with_context({}, allowed_company_ids=[job.company_id.id]).with_user(owner).has_access('read') and
                 issue.with_context({}, allowed_company_ids=[job.company_id.id]).with_user(owner).has_access('read')):
-            activity = job.move_id.sudo().activity_schedule('mail.mail_activity_data_todo',
+            activity = (job.move_id or job.payment_id).sudo().activity_schedule('mail.mail_activity_data_todo',
                 user_id=owner.id, summary='QuickBooks review - '+category.replace('_',' '))
             issue._update(dict(activity_id=activity.id))
         return issue

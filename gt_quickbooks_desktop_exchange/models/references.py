@@ -107,7 +107,7 @@ class Mapping(models.Model):
             if key == 'account_id':
                 kind = {'receivable_account': 'asset_receivable', 'revenue_account': 'income',
                         'deposit_account': 'asset_cash'}[row.mapping_type]
-                require(company in local.company_ids and local.account_type == kind, 'Wrong account type or company.')
+                require(company in local.company_ids and (local.account_type == kind or (row.mapping_type == "deposit_account" and local.account_type == "asset_current" and local.reconcile)), 'Wrong account type or company.')
             else:
                 require(not local.company_id or local.company_id == company, 'Local company mismatch.')
             if key == 'method_id':
@@ -171,9 +171,13 @@ class Mapping(models.Model):
         elif self.account_id:
             target = {'receivable_account': 'AccountsReceivable', 'revenue_account': 'Income',
                       'deposit_account': 'Bank'}[self.mapping_type]
-            require(kind == 'AccountRet' and info.get('AccountType') == target and not info.get('SpecialAccountType')
+            clearing = self.mapping_type == 'deposit_account' and local.account_type == 'asset_current'
+            if clearing:
+                target = 'OtherCurrentAsset'
+            require(kind == 'AccountRet' and info.get('AccountType') == target
+                    and (info.get('SpecialAccountType') == 'UndepositedFunds' if clearing else not info.get('SpecialAccountType'))
                     and (not local.currency_id or local.currency_id.name == 'USD'),
-                    'ACCOUNT - Require ordinary USD bank, income or receivables account.')
+                    'ACCOUNT - Verify USD account type. Outstanding receipts require Undeposited Funds.')
         elif self.tax_id:
             require(c.sales_tax and local.company_id == c.company_id and local.type_tax_use == 'sale'
                     and local.amount_type == 'percent' and not local.price_include and local.amount >= 0,
