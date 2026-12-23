@@ -644,3 +644,40 @@ class TestPayments(fixture.InvoiceSetup, ExchangeCase, HttpCase):
             w.action_queue()
         self.assertFalse(local.qbd_jobs)
 
+
+    def test_date_policy(self):
+        self.export()
+        p = self.pay()
+        tomorrow = p.date + fixture.timedelta(days=1)
+        yesterday = p.date - fixture.timedelta(days=1)
+        for vals in (dict(configured_closing_date=p.date),dict(configured_closing_date=tomorrow),
+                     dict(closing_date_verified_at=fixture.now()-fixture.timedelta(hours=2)),
+                     dict(exchange_start_date=tomorrow),dict(receipt_approval=False)):
+            with self.env.cr.savepoint() as sp:
+                self.conn._update(vals)
+                self.assertEqual(self.local(p).results[0]['status'],'blocked')
+                sp.rollback()
+        self.conn._update(dict(configured_closing_date=yesterday))
+        self.assertEqual(self.local(p).results[0]['status'],'eligible')
+        self.assertEqual(receipts.extract(p)['TxnDate'],str(p.date))
+        method = p.payment_method_line_id
+        later = self.env['account.payment'].create(dict(payment_type='inbound',partner_type='customer',
+            partner_id=self.partner_a.id, amount=200, date=tomorrow, journal_id=p.journal_id.id,
+            payment_method_line_id=method.id))
+        later.action_post()
+        (self.doc.line_ids | later.move_id.line_ids).filtered(
+            lambda l: l.account_id.account_type == 'asset_receivable').reconcile()
+        self.conn._update(dict(configured_closing_date=p.date))
+        self.assertEqual(self.local(later).results[0]['code'],'closed_payment_period')
+
+    def test_remote_original_preserved(self):
+        self.export()
+        p = self.pay()
+        j = self.start(p)
+        altered = self.remote(1080).replace('>Buyer<','>Unrelated<').replace('>AR<','>OtherAR<')
+        self.assertEqual(self.receive(response(self.send(),altered)),100)
+        self.env.invalidate_all()
+        self.assertEqual(j.issue_ids.exception_type,'invoice_verification_failed')
+        self.assertFalse(j.attempt_ids)
+        self.assertEqual(set(j.evidence_ids[0].details['differences']),{'CustomerRef','ARAccountRef'})
+

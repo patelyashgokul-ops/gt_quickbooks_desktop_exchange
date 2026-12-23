@@ -215,6 +215,20 @@ class Allocation(models.Model):
     _target = models.Constraint('UNIQUE(job_id, invoice_job_id)')
     _positive = models.Constraint('CHECK(amount > 0)')
 
+    @api.constrains('job_id','invoice_job_id','txn','connection_id','amount','matches')
+    def _check_application(self):
+        for row in self:
+            payment, invoice = row.job_id, row.invoice_job_id
+            require(payment.connection_id == invoice.connection_id == row.connection_id
+                    and payment.payment_id and invoice.move_id and invoice.binding_id
+                    and invoice.binding_id.remote_txn_id == row.txn,
+                    'Payment and invoice must belong to this file.')
+            allocations = payment.sudo().snapshot_payload['allocations']
+            require(any(a['dependency'] == invoice.id and a['txn'] == row.txn
+                        and a['binding'] == invoice.binding_id.id and a['matches'] == row.sudo().matches
+                        and a['amount'] == money(row.amount) for a in allocations),
+                    'Application differs from its frozen receipt.')
+
     def _comparison(self):
         for row in self:
             evidence = row.job_id.sudo().evidence_ids

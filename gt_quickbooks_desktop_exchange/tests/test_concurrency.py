@@ -86,6 +86,23 @@ class TestConcurrency(TransactionCase):
     def test_19_enqueue(self):
         self.race(False)
 
+    def test_payment_enqueue_race(self):
+        with self.registry.cursor() as cr:
+            env = api.Environment(cr, SUPERUSER_ID, {'allowed_company_ids':[self.company]})
+            journal = env['account.journal'].search([('company_id','=',self.company),('type','=','bank')],limit=1)
+            method = journal.inbound_payment_method_line_ids[0]
+            method.payment_account_id = journal.default_account_id
+            p = env['account.payment'].create(dict(payment_type='inbound',partner_type='customer',
+                partner_id=env['res.partner'].create(dict(name='Race customer')).id, amount=400,
+                journal_id=journal.id,payment_method_line_id=method.id,date=fields.Date.today()))
+            p.action_post()
+            payment_id = p.id
+        self.race(lambda env: env['gt.qbd.job']._enqueue(env['gt.qbd.connection'].browse(self.connection),
+                                                        env['account.payment'].browse(payment_id)))
+        with self.registry.cursor() as cr:
+            env = api.Environment(cr, SUPERUSER_ID, {'allowed_company_ids':[self.company]})
+            self.assertEqual(env['gt.qbd.job'].search_count([('payment_id','=',payment_id)]),1)
+
     def test_20_claim(self):
         self.race(True)
 
