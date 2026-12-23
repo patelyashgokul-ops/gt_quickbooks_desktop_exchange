@@ -32,6 +32,7 @@ The [acceptance register](ACCEPTANCE.md) covers AC-01–45. [Scenario traceabili
 
 | Project .test log | Result |
 |---|---|
+| p3restored.log | Chrome preflight passed on the repaired clone. Three additional missing filestore objects were logged and then restored from the source using their content hashes. |
 | p3cleanfinal.log | Clean install loaded both views and the registry. Optional markdown2 unavailable. |
 | p3upgradefinal.log, p3retention.txt | Repeated the seeded Phase 2 upgrade. All 12 connection identities, 14 jobs with states and keys, 175 events with hashes and the approved customer mapping survived. |
 | p3finish.log | Four passed covering simulated HTTP, cleanup failure, safe unsent revalidation and suspended writes during readback. |
