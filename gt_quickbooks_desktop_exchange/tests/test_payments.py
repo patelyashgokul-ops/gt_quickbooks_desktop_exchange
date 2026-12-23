@@ -263,3 +263,109 @@ class TestPayments(fixture.InvoiceSetup, ExchangeCase, HttpCase):
         with self.assertRaises(AccessError):
             self.as_user(p,self.viewer).action_qbd_preflight()
 
+
+    def test_demonstration(self):
+        self.partner_a.name = 'Industrial Supplies Customer'
+        docs = [self.make(lines=[(1, price, 0)]) for price in (4629.63,3703.70,2777.78)]
+        self.assertEqual([d.amount_total for d in docs], [5000,4000,3000])
+        for doc in docs:
+            self.export(doc)
+        p = self.pay(10000, docs)
+        originals = [d.qbd_jobs.snapshot_hash for d in docs]
+        moves = self.env['account.move'].search_count([])
+        j, query = self.dispatch(p,''.join(self.remote(d.amount_total,d) for d in docs))
+        self.assertEqual(sorted(j.allocation_ids.mapped('amount')), [1000,4000,5000])
+        self.assertEqual(query.count('<ReceivePaymentAdd>'),1)
+        self.assertFalse(any(s in query for s in ('SetCredit','Discount','DepositAdd','CreditCard','IsAutoApply')))
+        body = self.acknowledge(j,query)
+        read = self.send()
+        self.assertIn(f'<TxnID>P{j.id}</TxnID>',read)
+        self.assertEqual(self.receive(response(read,body)),85)
+        self.assertEqual(self.receive(response(self.send(),''.join(
+            self.remote(b,d) for b,d in zip((0,0,2000),docs)))),90)
+        self.cleanup(j)
+        self.assertEqual([d.qbd_jobs.snapshot_hash for d in docs],originals)
+        self.assertEqual(self.env['account.move'].search_count([]),moves)
+        self.assertEqual(j.batch_id.verified_total,10000)
+        self.assertEqual(sum(j.allocation_ids.mapped('applied')),10000)
+        self.assertEqual(self.local(p).results[0]['status'],'already_exported')
+        self.assertEqual(docs[-1].amount_residual,2000)
+        self.assertEqual(self.local(self.pay(docs=[])).results[0]['code'],'unallocated_payment')
+        self.conn._update(dict(configured_closing_date=p.date))
+        self.assertEqual(self.local(self.pay(20,[docs[-1]])).results[0]['code'],'closed_payment_period')
+
+    def test_comparison_matrix(self):
+        self.export()
+        second = self.make()
+        self.export(second)
+        p = self.pay(1200,[self.doc,second])
+        self.local(p).action_queue()
+        job = p.qbd_jobs
+        body = self.receipt(job)
+        data = job.snapshot_payload
+        def compare(text):
+            return payment_xml.compare(fixture.codec.parse('<QBXML>'+text+'</QBXML>')[0],data)
+        self.assertFalse(compare(body)['differences'])
+        for marker in ('>Buyer<','>AR<','>Bank<','>Check<','>'+data['TxnDate']+'<','>'+data['RefNumber']+'<',
+                       '>1200.00<','>1080.00<','>'+data['allocations'][0]['txn']+'<'):
+            with self.subTest(marker=marker):
+                self.assertIn(marker,body)
+                self.assertTrue(compare(body.replace(marker,'>1.00<'))['differences'])
+        for extra in ('<UnusedPayment>0.01</UnusedPayment>','<UnusedCredits>1</UnusedCredits>'):
+            self.assertTrue(compare(body.replace('</ReceivePaymentRet>',extra+'</ReceivePaymentRet>'))['differences'])
+        for extra in ('<LinkedTxn/>','<DiscountAmount>1</DiscountAmount>'):
+            self.assertTrue(compare(body.replace('</AppliedToTxnRet>',extra+'</AppliedToTxnRet>'))['differences'])
+        self.assertTrue(compare(body.replace('1080.00','1079.99').replace('120.00','120.01'))['differences'])
+        for amount in ('0.00','-1.00','1080.01','1080.001'):
+            bad = dict(data, allocations=[dict(data['allocations'][0],amount=amount),data['allocations'][1]])
+            with self.assertRaises(ValueError):
+                invoice_xml.request('Add','1',bad,job.job_uuid,job.recovery)
+
+    def test_mixed(self):
+        self.export()
+        p = self.pay(1080)
+        w = self.local(p | self.pay(docs=[]) | self.pay(post=False))
+        self.assertEqual([r['status'] for r in w.results],['eligible','blocked','blocked'])
+        w.action_queue()
+        b = p.qbd_jobs.batch_id
+        self.assertEqual((b.selected_count,b.excluded_count,b.expected_total),(3,2,1080))
+        self.assertEqual(len(p.qbd_jobs),1)
+        w.action_queue()
+        self.assertEqual(len(p.qbd_jobs),1)
+
+    def test_mapping_and_authority(self):
+        self.export()
+        p = self.pay()
+        self.assertEqual(receipts.extract(p),receipts.extract(p))
+        for kind in ('deposit_account','customer','payment_method','receivable_account'):
+            with self.env.cr.savepoint() as sp:
+                self.maps[kind]._update(dict(state='invalid'))
+                self.assertEqual(self.local(p).results[0]['status'],'blocked')
+                sp.rollback()
+        self.conn.action_suspend_receipts()
+        self.assertEqual(self.local(p).results[0]['status'],'blocked')
+        self.conn.action_approve_receipts()
+        self.conn._update(dict(exchange_start_date=p.date+fixture.timedelta(days=1)))
+        self.assertEqual(self.local(p).results[0]['code'],'closed_payment_period')
+
+    def test_missing_readback(self):
+        self.export()
+        j, query = self.dispatch(self.pay(),self.remote(1080))
+        self.acknowledge(j,query)
+        self.assertEqual(self.receive(response(self.send(),code='1')),100)
+        self.env.invalidate_all()
+        self.assertTrue(j.binding_id)
+        self.assertEqual(j.verification,'remote_missing')
+        self.assertEqual(j.issue_ids.exception_type,'remote_payment_missing')
+
+    def test_cutoff_changed(self):
+        self.export()
+        p = self.pay()
+        j = self.start(p)
+        self.assertEqual(self.receive(response(self.send(),self.remote(1080))),65)
+        self.conn._update(dict(configured_closing_date=p.date))
+        self.assertFalse(self.send())
+        self.env.invalidate_all()
+        self.assertEqual(j.issue_ids.exception_type,'closed_payment_period')
+        self.assertFalse(j.dispatched_at)
+
