@@ -18,6 +18,8 @@ The development target remains US Enterprise 24.0, USD, QBWC 2.x and qbXML 13.0.
 - Acknowledgement binds the TxnID. InvoiceQuery compares transaction and customer identity, AR, reference, dates, pending state, item, quantity, rate, amount, tax codes, subtotal and sales tax. The original total equals subtotal plus tax in this subset. Balance is separate. Mismatches retain the binding and comparison history. Totals are grouped by logical job. The cron checks expired sessions and rotates through up to 100 dispatched jobs for divergence. Activities require a responsible user who can read the source and issue.
 - Normal users cannot change historical states or read raw XML. Company rules extend to comparisons. Accounting access and application privileges are checked on user actions. The private **_payment_identity()** contract returns the bound TxnID or false. It rechecks source integrity, verified status, connection identity, mapping revision and outstanding issues. Future allocation must also check current customer, AR, remote balance, reconciliation and reversal evidence. No allocation or payment write is available.
 
+- Preflight batches load references for the selected moves and show individual eligibility codes. Readback pins ordered line identities and rejects incomplete search results. The manager must retain the required role and company access. Suspending writes permits authorized readback while holding recovery cleanup. Revalidation of an unchanged, never-sent job keeps its key and repeats remote searches. Uncertain writes remain blocked.
+
 ## Changed files
 
 Added invoice_xml.py, models/preflight.py, models/invoices.py, models/financial.py, views/invoices.xml, tests/test_invoices.py, INVOICES.md, P3_TESTS.md and this report. Updated __manifest__.py, codec.py, controllers.py, models/__init__.py, models/discovery.py, models/protocol.py, models/queue.py, models/references.py, security/ir.access.csv, views/exchange.xml, tests/__init__.py, tests/test_concurrency.py, tests/check_contract.py, ACCEPTANCE.md, README.md and PROTOCOL.md.
@@ -30,6 +32,10 @@ The [acceptance register](ACCEPTANCE.md) covers AC-01–45. [Scenario traceabili
 
 | Project .test log | Result |
 |---|---|
+| p3cleanfinal.log | Clean install loaded both views and the registry. Optional markdown2 unavailable. |
+| p3upgradefinal.log, p3retention.txt | Repeated the seeded Phase 2 upgrade. All 12 connection identities, 14 jobs with states and keys, 175 events with hashes and the approved customer mapping survived. |
+| p3finish.log | Four passed covering simulated HTTP, cleanup failure, safe unsent revalidation and suspended writes during readback. |
+| p3browser.log, p3loadtest.log | Chrome preflight and dispatch interlock passed. Preflight on 50 posted invoices with 250 lines returned 50 eligible results totaling USD 27,000 with fewer than 500 SQL statements. This measures local preflight only. |
 | p3suite.log | 113 passed in 166.04 seconds. Includes foundation, SOAP, 10,000-customer discovery and invoice scenarios. |
 | p3race3.log | One additional test passed. Two PostgreSQL workers competed for the same verified session's Add. Only one attempt and request were recorded. Closing the session left the job uncertain. |
 | p3clean.log | Fresh installation succeeded including security, both view files and cron. Only an optional markdown2 warning. |
@@ -72,8 +78,25 @@ $argsQbd[-1]='--http-port=18167'
 .venv/Scripts/python custom_addons/gt_quickbooks_desktop_exchange/tests/check_contract.py
 ```
 
+## Local exit checks
+
+| Gate | Evidence within the supported subset |
+|---|---|
+| P3-01 | Foundation, discovery, queue, HTTP and concurrency regressions, plus installation and migration. |
+| P3-02 | Posted invoice, blocked structures, operator permissions, Chrome preflight and mixed selections. |
+| P3-03 | Posted receivable discrepancy of one cent, mixed exempt lines, invalid taxes and exact extensions. |
+| P3-04 | Frozen snapshot, source divergence and mapping changes before Add. |
+| P3-05 | Cutover, manager date changes and refreshed remote closing date. |
+| P3-06 | Simulated HTTP, request ordering, file identity, revoked authorization and competing dispatch workers. |
+| P3-07 | Candidate conflicts, truncated searches, binding conflicts, line identity and duplicate callbacks. |
+| P3-08 | Lost response, timeout, recovery ID conflict and failed cleanup. |
+| P3-09 | Simulated Add and Query, amount differences, missing transactions and changed lines. Income account verification relies on the mapped item. |
+| P3-10 | Restricted snapshots, foreign companies, protected history and raw XML access. |
+| P3-11 | Administrator instructions, protocol sources, 45 acceptance criteria and 130 scenario references. |
+| P3-12 | Verified identity lookup and refusal on differences. Payment export remains outside this phase. |
+
 ## Remaining gates
 
-Local tests exercise the core of P3-01–12. Release approval remains withheld. Status handling, numeric limits, customer pricing, tax defaults, exact recovery echoes and readback completeness require validation with the licensed SDK and Desktop. OSR structural checks are narrower than SDK schema validation. Device permission setup needs confirmation. Tax groups, UOM conversions, non-ASCII descriptions, compound taxes, installments and global discounts are blocked. There is no general status-only SDK recovery or automatic replay. A failed cleanup remains a review item. Candidate decisions require accounting evidence. No general requeue of blocked snapshots is offered.
+Local tests exercise the core of P3-01–12. Release approval remains withheld. Status handling, numeric limits, customer pricing, tax defaults, exact recovery echoes and readback completeness require validation with the licensed SDK and Desktop. OSR structural checks are narrower than SDK schema validation. Device permission setup needs confirmation. Tax groups, UOM conversions, non-ASCII descriptions, compound taxes, installments and global discounts are blocked. There is no general status-only SDK recovery or automatic replay. A failed cleanup remains a review item. Candidate decisions require accounting evidence. Only unchanged, never-sent blocked jobs can be revalidated.
 
-Concurrency evidence covers the shared queue, claim and session locks and simultaneous simulated Add callbacks. Several acceptance scenarios have indirect coverage as noted in the matrix. Browser-level workflow verification, dense batch performance, independent ledger checks and external deployment safeguards remain open. These limitations preclude a full Phase 3 completion claim.
+Some scenarios use grouped assertions or inspection as indicated in the traceability matrix. The tests use a simulated connector and cannot establish actual ledger posting, inventory or COGS effects. Verify the deployment safeguards, SDK behavior and all nine device scenarios before enabling writes or publishing.
