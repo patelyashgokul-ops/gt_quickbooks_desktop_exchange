@@ -67,6 +67,64 @@ class InvoiceSetup:
 
 @tagged('post_install','-at_install')
 class TestInvoiceEdges(InvoiceSetup, ExchangeCase):
+    def test_dense_preflight(self):
+        # Multiple copies of the same approved six references across a large selection.
+        moves = self.env['account.move'].create([dict(
+            move_type='out_invoice', partner_id=self.partner_a.id,
+            invoice_date=self.doc.date, invoice_payment_term_id=False,
+            invoice_line_ids=[self._prepare_invoice_line(name='Service', product_id=self.product,
+                quantity=2,price_unit=50,tax_ids=self.tax) for _ in range(5)])
+            for _ in range(50)])
+        moves.action_post()
+        self.env.flush_all()
+        self.env.invalidate_all()
+        before = self.cr.sql_log_count
+        wizard = self.wizard(moves)
+        queries = self.cr.sql_log_count - before
+        self.assertEqual(wizard.eligible,50,wizard.report[:250])
+        self.assertEqual(len(wizard.results),50)
+        self.assertEqual({r['code'] for r in wizard.results},{'ELIGIBLE'})
+        self.assertIn('27000.00',wizard.summary)
+        self.assertLess(queries,500)
+
+    def test_cross_company_selection(self):
+        from odoo import Command
+        self.env['account.chart.template'].try_loading('generic_coa',self.b)
+        foreign=self.env['account.move'].with_company(self.b).create(dict(
+            move_type='out_invoice',partner_id=self.b.partner_id.id,invoice_date=self.doc.date))
+        with self.assertRaises(ValidationError):
+            (self.doc | foreign).action_qbd_preflight()
+        wizard=self.env['gt.qbd.preflight'].create(dict(connection_id=self.conn.id,
+            move_ids=[Command.set([self.doc.id,foreign.id])]))
+        with self.assertRaises(ValidationError):
+            wizard.action_queue()
+        self.assertFalse(self.doc.qbd_jobs)
+
+    def test_restricted_snapshot(self):
+        with patch.object(invoices,'DEVICE_VERIFIED',True):
+            self.wizard().action_queue()
+        job=self.doc.qbd_jobs
+        with self.assertRaises(AccessError):
+            self.as_user(job,self.other).read(['expected','snapshot_hash'])
+        with self.assertRaises(AccessError):
+            self.as_user(job,self.viewer).write({'snapshot_payload':{}})
+        with self.assertRaises(AccessError):
+            self.as_user(self.env['gt.qbd.preflight'],self.viewer).create(
+                dict(connection_id=self.conn.id,move_ids=[fields.Command.set(self.doc.ids)]))
+        self.assertEqual(job.snapshot_payload['mappings'][str(self.maps['item'].id)][2],'Work')
+        self.assertEqual(job.snapshot_hash,preflight.checksum(job.snapshot_payload))
+
+    def test_posted_receivable(self):
+        ar=self.doc.line_ids.filtered(lambda l:l.display_type=='payment_term')
+        # Mutate the test fixture only, under a rolled back savepoint. The normal
+        # ORM won't let a user manufacture an unbalanced posted invoice.
+        with self.env.cr.savepoint() as sp:
+            self.cr.execute('UPDATE account_move_line SET balance=balance-0.01 WHERE id=%s',[ar.id])
+            ar.invalidate_recordset(['balance'])
+            with self.assertRaisesRegex(ValidationError,'AR -'):
+                self.inspect()
+            sp.rollback()
+
     def test_edge_documents(self):
         from odoo import Command
         term=self.env['account.payment.term'].create(dict(name='Two installments',line_ids=[
