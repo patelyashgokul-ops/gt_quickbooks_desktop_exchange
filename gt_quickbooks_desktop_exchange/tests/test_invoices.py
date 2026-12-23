@@ -43,6 +43,7 @@ class InvoiceSetup:
             m.action_approve()
             self.maps[kind] = m
 
+        self.approve = approve
         approve('revenue_account',self.doc.invoice_line_ids.account_id,'Sales','Account',AccountType='Income')
         approve('receivable_account',self.doc.line_ids.filtered(lambda l:l.display_type=='payment_term').account_id,
                 'AR','Account',AccountType='AccountsReceivable')
