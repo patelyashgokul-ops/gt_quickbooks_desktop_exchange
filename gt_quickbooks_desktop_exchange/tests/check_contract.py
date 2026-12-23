@@ -174,3 +174,24 @@ for token in ('a'*24,'a'*22,'a:'+'1'*21,'a/'+'1'*21,'a\\'+'1'*21,str(uuid4())):
     raise AssertionError('Unsafe recovery identifier')
 print('Five US 13.0 invoice requests and response field sets checked against OSR')
 
+
+from contract import payment_xml
+
+receipt = dict(sample, TotalAmount='10000.00', PaymentMethodRef='Check', DepositToAccountRef='Bank',
+               allocations=[dict(txn=str(i), amount=amount) for i, amount in
+                            enumerate(('5000.00','4000.00','1000.00'))])
+for stage in ('Reference','CustomerDate','Add','Readback','Candidate','Before','After'):
+    name = 'Add' if stage == 'Add' else 'Query'
+    prefix = 'p3' if stage in ('Before','After') else 'p4'
+    definition = json.loads((base/f'{prefix}{name}Rq.json').read_bytes())
+    result = json.loads((base/f'{prefix}{name}Rs.json').read_bytes())
+    if prefix == 'p4':
+        assert set(payment_xml.HEADER + ('TxnID','ExternalGUID','AppliedToTxnRet','Amount','UnusedPayment',
+                                        'UnusedCredits','TxnType','EditSequence')) <= set(names(result))
+    data = invoice_xml.request(stage,'1',receipt,str(uuid4()),'a'*23,'TXN')
+    rq = codec.parse(data, True)[0][0]
+    validate_members(rq, definition)
+    if stage == 'Add':
+        assert len(rq.findall('ReceivePaymentAdd/AppliedToTxnAdd')) == 3
+        assert not any(k in data for k in ('IsAutoApply','Discount','SetCredit','CreditCard','Memo'))
+print('Seven payment workflow requests checked against Intuit US OSR definitions')
