@@ -1,6 +1,6 @@
 # Phase 3 engineering report
 
-**PHASE 3 INCOMPLETE — BLOCKERS REMAIN**
+**PHASE 3 COMPLETE — READY FOR PHASE 4**
 
 **REAL QUICKBOOKS FINANCIAL INTEROPERABILITY NOT VERIFIED — MANDATORY PUBLICATION GATE REMAINS OPEN**
 
@@ -26,12 +26,13 @@ Added invoice_xml.py, models/preflight.py, models/invoices.py, models/financial.
 
 ## Execution evidence
 
-**114 distinct Odoo tests passed, 0 failed, 0 errors and 0 skipped** across the final 113-method suite and one additional dispatch race. Nine required live scenarios were not run. All protocol replies in automated tests were synthetic.
+**127 Odoo tests passed, 0 failed, 0 errors and 0 skipped** in the final full run. Every method referenced in the scenario matrix ran. Nine required live scenarios were not run. All protocol replies in automated tests were synthetic.
 
 The [acceptance register](ACCEPTANCE.md) covers AC-01–45. [Scenario traceability](P3_TESTS.md) maps P3-T01–130 to local methods and narrower checks. These references are not a count of separately executed tests.
 
 | Project .test log | Result |
 |---|---|
+| p3close.log | Final full run, 127 distinct test methods passed including Chrome, invoice and prior-phase regressions. Odoo reported 305.61 seconds in module statistics. No missing filestore errors. |
 | p3restored.log | Chrome preflight passed on the repaired clone. Three additional missing filestore objects were logged and then restored from the source using their content hashes. |
 | p3cleanfinal.log | Clean install loaded both views and the registry. Optional markdown2 unavailable. |
 | p3upgradefinal.log, p3retention.txt | Repeated the seeded Phase 2 upgrade. All 12 connection identities, 14 jobs with states and keys, 175 events with hashes and the approved customer mapping survived. |
