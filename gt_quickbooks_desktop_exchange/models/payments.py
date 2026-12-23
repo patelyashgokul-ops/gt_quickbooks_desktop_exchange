@@ -97,7 +97,19 @@ class Receipt(models.TransientModel):
                     'Live receipt export disabled pending Desktop qualification and approval.')
             payments.lock_for_update()
             payments.invalidate_recordset()
-        maps = preflight.catalogue(c)
+        maps = preflight.catalogue(c, payments)
+        targets = payments.move_id.line_ids.matched_debit_ids.debit_move_id.move_id
+        pending = Counter()
+        balances = {}
+        if targets:
+            deps = targets.qbd_jobs.filtered(lambda j: j.connection_id == c)
+            for app in self.env['gt.qbd.allocation'].sudo().search([
+                    ('invoice_job_id','in',deps.ids), ('job_id.state','not in',['cancelled','failed','verified'])]):
+                pending[app.invoice_job_id.id] += decimal(app.amount)
+            for e in deps.sudo().evidence_ids.sorted('id'):
+                if e.result == 'verified' and e.stage in ('Readback','Candidate'):
+                    balances[e.job_id.id] = (e.details or {}).get('BalanceRemaining','?')
+        unapplied = decimal(0)
         results, ready, report = [], [], []
         bound = self.env['gt.qbd.binding'].search([('connection_id','=',c.id),
             ('payment_id','in',payments.ids)]).payment_id
@@ -113,7 +125,7 @@ class Receipt(models.TransientModel):
             else:
                 try:
                     data = receipts.inspect(c, p, maps)
-                    ready.append((p, data))
+
                     code = status = 'eligible'
                     detail = ('Posted entry {move} · {TxnDate} · customer {CustomerRef} · AR {ARAccountRef} · '
                               '{PaymentMethodRef} → {DepositToAccountRef} · USD {TotalAmount} · '
@@ -122,16 +134,22 @@ class Receipt(models.TransientModel):
                         inv = self.env['account.move'].browse(row['invoice'])
                         detail += ('\n    %s · %s · original %s · apply %s · local open %s' %
                                    (inv.name, row['txn'], row['original'], row['amount'], money(inv.amount_residual)))
+                        detail += (' · last invoice query %s · pending %s' %
+                                   (balances.get(row['dependency'],'?'), money(pending[row['dependency']])))
+                    ready.append((p, data))
                 except ERRORS as exc:
                     detail = reason(exc)
                     code = detail.split(' - ')[0] if ' - ' in detail else 'closed_payment_period'
+                    if code == 'unallocated_payment':
+                        unapplied += decimal(p.amount) - sum(decimal(a.amount) for a in
+                            p._seek_for_lines()[1].matched_debit_ids)
                     status = 'waiting_for_invoice' if code in ('missing_invoice_binding','invoice_verification_failed') else 'blocked'
             results.append(dict(payment=p.id, code=code, status=status, detail=detail))
             report.append(f'{p.display_name} · {status} · {detail}')
             c._event('Receipt preflight '+code, str(p.id))
         counts = Counter(r['status'] for r in results)
         total = money(sum(decimal(d['TotalAmount']) for _,d in ready))
-        summary = (f'{len(payments)} selected · {len(ready)} eligible · USD {total} fully allocated\n' +
+        summary = (f'{len(payments)} selected · {len(ready)} eligible · USD {total} fully allocated · unsupported unapplied {money(unapplied)}\n' +
                    ' · '.join(f'{counts[s]} {s.replace("_"," ")}' for s in
                                ('waiting_for_invoice','blocked','already_exported','uncertain','requires_review')))
         self.write(dict(summary=summary, report='\n'.join(report), results=results))

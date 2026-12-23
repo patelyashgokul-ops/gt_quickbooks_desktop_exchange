@@ -43,7 +43,7 @@ def extract(p):
     for part in parts.sorted('id'):
         line = part.debit_move_id
         inv = line.move_id
-        require(part.credit_move_id == ar and inv.move_type == 'out_invoice' and inv.state == 'posted'
+        require(part.company_id == company and part.credit_move_id == ar and inv.move_type == 'out_invoice' and inv.state == 'posted'
                 and not inv.reversal_move_ids and inv.company_id == company and inv.date <= p.date
                 and inv.commercial_partner_id == line.partner_id.commercial_partner_id == customer,
                 'incompatible_customer_allocation - Check posted customer invoice, date and reversals.')

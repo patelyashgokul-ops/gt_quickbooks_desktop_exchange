@@ -59,16 +59,17 @@ class Readback(models.Model):
                     'Refresh the candidate in a new connector run.')
             require(not job._diverged() and job.snapshot_payload['file']==self.connection_id.verified_company_identity,
                     'The source or company identity changed.')
-            require(not any(r.txn and r.txn != self.txn and r.decision!='unrelated' for r in job.evidence_ids),
-                    'Resolve other invoice candidates first.')
+            require(not any(r.stage in ('Candidate','Reference','CustomerDate') and r.txn
+                            and r.txn != self.txn and r.decision!='unrelated' for r in job.evidence_ids),
+                    'Resolve other transaction candidates first.')
             require(not self.details.get('ExternalGUID') or guid(self.details['ExternalGUID']) == guid(job.job_uuid),
-                    'Conflicting external invoice identity.')
+                    'Conflicting external transaction identity.')
             if job.payment_id and job.dispatched_at:
                 require(self.details.get('ExternalGUID') and guid(self.details['ExternalGUID']) == guid(job.job_uuid),
                         'Lost acknowledgement requires the original external identity.')
             job._bind(self.details, existing=True)
             if job.payment_id:
-                job._update(dict(verification='pending'))
+                job._update(dict(verification='pending', cleanup='pending' if job.dispatched_at else False))
             else:
                 job._record_result(self)
         self.sudo()._update(dict(reviewed_by=self.env.uid, reason=reason, decision='linked' if link else 'unrelated'))
@@ -320,6 +321,19 @@ class CandidateReview(models.TransientModel):
     _description = 'Existing Desktop invoice investigation'
 
     evidence_id = fields.Many2one('gt.qbd.readback', required=True)
+    source_receipt = fields.Text(compute='_source_receipt', groups=PREFIX+'manager')
+
+    def _source_receipt(self):
+        for wizard in self:
+            job = wizard.evidence_id.job_id
+            wizard.source_receipt = False
+            if job.payment_id:
+                job.payment_id.check_access('read')
+                d = job.sudo().snapshot_payload
+                wizard.source_receipt = ('{RefNumber} · {TxnDate} · {CustomerRef} · USD {TotalAmount} · '
+                    '{PaymentMethodRef} → {DepositToAccountRef}').format(**d) + ''.join(
+                    '\n{txn} · USD {amount}'.format(**a) for a in d['allocations'])
+
     payment_id = fields.Many2one(related='evidence_id.job_id.payment_id', compute_sudo=False)
     move_id = fields.Many2one(related='evidence_id.job_id.move_id')
     partner_id = fields.Many2one(related='move_id.partner_id')

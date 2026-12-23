@@ -30,7 +30,12 @@ class Catalogue(dict):
     def __init__(self, c, moves):
         from odoo.fields import Domain
         domain = Domain('connection_id', '=', c.id) & Domain('state', '=', 'approved')
-        if moves:
+        if moves and moves._name == 'account.payment':
+            domain &= Domain.OR(Domain(field, 'in', records.ids) for field,records in (
+                ('partner_id', moves.partner_id.commercial_partner_id),
+                ('account_id', moves.move_id.line_ids.account_id),
+                ('method_id', moves.payment_method_line_id)))
+        elif moves:
             lines = moves.line_ids
             domain &= Domain.OR(Domain(field, 'in', records.ids) for field,records in (
                 ('partner_id', moves.commercial_partner_id), ('account_id', lines.account_id),

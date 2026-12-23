@@ -234,6 +234,29 @@ class Scoped(models.AbstractModel):
     connection_id = fields.Many2one('gt.qbd.connection', required=True, index=True,
                                    ondelete='restrict', check_company=True)
 
+    @api.model
+    def _access_domain(self, operation):
+        from odoo.fields import Domain
+        domain = super()._access_domain(operation)
+        if self.env.su or operation != 'read':
+            return domain
+        # Payment evidence follows the underlying accounting permissions.
+        if self._name in ('gt.qbd.job','gt.qbd.binding'):
+            path = 'payment_id'
+        elif self._name in ('gt.qbd.readback','gt.qbd.allocation','gt.qbd.attempt','gt.qbd.exception'):
+            path = 'job_id.payment_id'
+        elif self._name == 'gt.qbd.batch':
+            allowed = self.env['account.payment']._access_domain('read')
+            return domain & (Domain('document_type','!=','customer_payment') |
+                Domain('job_ids','not any', Domain('payment_id','not any', allowed)))
+        else:
+            return domain
+        allowed = self.env['account.payment']._access_domain('read')
+        domain &= Domain(path,'=',False) | Domain(path,'any',allowed)
+        if self._name == 'gt.qbd.allocation':
+            domain &= Domain('invoice_job_id.move_id','any',self.env['account.move']._access_domain('read'))
+        return domain
+
     @api.constrains('company_id', 'connection_id')
     def _same_company(self):
         for row in self:

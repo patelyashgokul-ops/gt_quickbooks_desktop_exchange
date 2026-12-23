@@ -153,14 +153,16 @@ class Connection(models.Model):
     def _stop(self, state):
         super()._stop(state)
         self._interrupt('Stopped by manager')
-        self._update(dict(pending_review=False, evidence_at=False, approved_at=False, approved_by=False))
+        self._update(dict(pending_review=False, evidence_at=False, approved_at=False, approved_by=False,
+                          receipt_approval=False, receipt_manager_id=False))
 
     def action_rotate(self):
         result = super().action_rotate()
         if self.app_owner_id != OWNER and not self.verified_company_identity and not self.last_verified_at:
             self._update(dict(app_owner_id=OWNER))
         self._interrupt('Credentials changed')
-        self._update(dict(generation=self.generation+1, pending_review=False, approved_at=False, approved_by=False))
+        self._update(dict(generation=self.generation+1, pending_review=False, approved_at=False, approved_by=False,
+                          receipt_approval=False, receipt_manager_id=False))
         self._event('Credentials changed')
         return result
 

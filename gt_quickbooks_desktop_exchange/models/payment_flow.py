@@ -40,7 +40,7 @@ class Job(models.Model):
             j.binding_id or j.attempt_ids or j.dispatched_at or j.exact_request or j.divergent or j._open_issues())
             and not j.evidence_ids.filtered(lambda r: r.stage in ('Reference','CustomerDate','Candidate')
                                             and r.decision != 'unrelated'), 'Investigate blocked receipt first.')
-        require(receipts.inspect(self.connection_id, self.payment_id, preflight.catalogue(self.connection_id))
+        require(receipts.inspect(self.connection_id, self.payment_id, preflight.catalogue(self.connection_id, self.payment_id))
                 == j.snapshot_payload, 'Source or mapping changed.')
         j._transition('draft')
         j._transition('queued')
@@ -79,7 +79,7 @@ class Job(models.Model):
             self._issue('closed_payment_period')
             return False
         try:
-            data = receipts.inspect(c, p, preflight.catalogue(c))
+            data = receipts.inspect(c, p, preflight.catalogue(c, p))
             before = self.evidence_ids.filtered(lambda e: e.run_id == c.run_id and e.stage == 'Before')
             due = self._balances_due()
             require(self._receipt_enabled() and self.state == 'queued' and not (
