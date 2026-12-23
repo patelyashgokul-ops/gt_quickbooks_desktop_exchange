@@ -66,3 +66,25 @@ $a[-1]='--http-port=18214'
 Bounded batches of 500 payments, 500 matches and 50 targets per receipt. Cutover assumes explained balances. Closed historical targets are held even for a current payment. Other legacy opening allocations, reassignment, corrections, card processing, deposits, FX and compound payment adjustments remain outside scope. Local validation reasons appear in the wizard and audit events. Persistent payment exceptions attach to queued operations. The preflight uses a text report and the job contains the navigable allocation table. A browser walkthrough of every new payment screen and a high-volume payment benchmark were not performed.
 
 For Phase 5 the stable interfaces are the existing job and binding, allocation_ids with invoice_job_id, immutable snapshot hashes, comparison stages Before, Add, Readback and After, issue_ids, recovery and attempt evidence, and the source divergence check. Preserve the original logical operation and unresolved reservations in any future recovery or reporting work. No Phase 5 work was started.
+
+## Verification record
+
+The final clean installation completed in p4new.log. The registry loaded all 75 modules. p4upgrade.log and the before/after comparison cover the Phase 3 clone. The Python, XML, manifest, company-rule and ACL checks passed. The contract checker passed both SOAP bindings and eight WSDL operations, the earlier discovery and invoice variants and seven payment workflow requests against the US OSR definitions. The optional markdown2 dependency was unavailable.
+
+Intermediate runs retained in the project .test directory are diagnostic evidence only. p4first exposed timestamp precision in the balance gate. Odoo's creation timestamp can include fractional seconds while the freshness clock has whole seconds. The check now compares at whole-second precision. p4second passed ten payment tests. p4suite and p4race exposed an inactive test approver. The fixture now uses an active manager. p4full exposed an invoice-specific validation message regression and a mistaken assumption that an empty payment method account always produces no entry. The invoice wording was restored and the lifecycle fixture now checks both the real Community fallback and an explicitly missing entry. p4final had already loaded the earlier lifecycle fixture. The corrected six-test run p4edge passed. A host reset interrupted p4close and p4install. Neither is counted. The fresh installation and full suite were restarted separately.
+
+### Local exit evidence
+
+| Gate | Scope |
+|---|---|
+| P4-01 | Prior-phase baseline and joint regression, plus retained identities on the upgraded clone. |
+| P4-02–05 | Posted receipt eligibility, two direct matches, partial and successive receipts, and the three-invoice demonstration. |
+| P4-06–07 | Dependency matrix, fresh invoice queries, two-worker database races and a lost acknowledgement blocking competing allocations. |
+| P4-08–09 | Receipt account and method validation, posted precision, unsupported adjustments, explicit payment applications and Intuit OSR structural checks. |
+| P4-10–11 | Unique jobs, repeated callbacks, conflicting identities, recovery ID checks, interruption, manager review and restored verification. |
+| P4-12 | Simulated payment and invoice readback, amount and allocation comparisons, missing records and historical evidence. |
+| P4-13 | Cutover, changed cutoff, blocked historical invoice and candidate checks. |
+| P4-14 | Roles, accounting access, foreign company selections, immutable evidence and raw field restrictions. |
+| P4-15 | Administrator guide, protocol notes, scenario register and AC-01 through AC-45. |
+
+The local scope cannot establish genuine payment posting, tax or revenue effects, AR reduction, deposit destination, or the absence of duplicate Desktop transactions. No independent QuickBooks ledger evidence exists. Desktop A–J and the earlier invoice device checks remain release blockers.
