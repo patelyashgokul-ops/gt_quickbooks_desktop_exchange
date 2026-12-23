@@ -1,4 +1,5 @@
 import logging
+from threading import Event
 from datetime import timedelta
 from lxml import etree as X
 
@@ -70,16 +71,23 @@ class TestTransport(HttpCase):
 
         self.assertEqual(call('serverVersion').text,'2.0')
         seen = []
+        request_logged = Event()
 
         class Monitor(logging.Handler):
             def emit(self, record):
-                seen.append(record.getMessage())
+                message = record.getMessage()
+                seen.append(message)
+                if record.name == 'odoo.http.server' and xml.PATH in message:
+                    request_logged.set()
 
         logger = logging.getLogger('odoo')
         monitor = Monitor()
         logger.addHandler(monitor)
         try:
             ticket = call('authenticate',strUserName=c.qbwc_username,strPassword=password)[0].text
+            # The HTTP worker can log completion just after the client reads
+            # the response. Keep monitoring until the access record arrives.
+            self.assertTrue(request_logged.wait(5), 'Missing connector access log')
         finally:
             logger.removeHandler(monitor)
         self.assertFalse(any(password in line or ticket in line for line in seen))
