@@ -694,6 +694,17 @@ class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
         self.assertEqual(self.job.attempt_ids.recovery_identifier,recovery)
         self.assertEqual(self.job.exact_request,query)
 
+    def test_readback_with_writes_suspended(self):
+        self.assertEqual(self.receive(self.ack(self.dispatch())),80)
+        self.conn.action_disable_invoices()
+        query=self.send()
+        self.assertIn('InvoiceQueryRq',query)
+        self.assertEqual(self.receive(response(query,self.returned())),100)
+        self.env.invalidate_all()
+        self.assertEqual(self.job.cleanup,'pending')
+        self.assertEqual(self.job.verification,'verified')
+        self.assertEqual(len(self.job.attempt_ids),1)
+
     def test_changed_remote_period(self):
         self.startPatcher(patch.object(invoices,'DEVICE_VERIFIED',True))
         self.wizard().action_queue()

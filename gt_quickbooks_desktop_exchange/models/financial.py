@@ -182,7 +182,8 @@ class Session(models.Model):
                 self._advance()
                 return ''
         if kind=='Cleanup':
-            check(job.cleanup=='pending' and job.binding_id and job.verification=='verified'
+            check(invoices.DEVICE_VERIFIED and c._authorized_invoice()
+                  and job.cleanup=='pending' and job.binding_id and job.verification=='verified'
                   and not job.divergent and not self.env['gt.qbd.exception'].search_count([
                       ('job_id','=',job.id),('state','!=','resolved')]))
         data = xml.request(kind, key, job.snapshot_payload, job.job_uuid, job.recovery,
@@ -272,7 +273,8 @@ class Session(models.Model):
                 row = self._comparison(job,kind,rs[0] if len(rs) else None,data)
                 if kind=='Readback':
                     job._record_result(row)
-                    if row.result=='verified' and job.cleanup=='pending' and job._payment_identity():
+                    if (invoices.DEVICE_VERIFIED and job.connection_id._authorized_invoice()
+                            and row.result=='verified' and job.cleanup=='pending' and job._payment_identity()):
                         next_step = 'Cleanup'
         return self._finish_step(data,next_step)
 
