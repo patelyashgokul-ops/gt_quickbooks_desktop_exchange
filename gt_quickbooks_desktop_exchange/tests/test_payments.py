@@ -56,7 +56,8 @@ class TestPayments(fixture.InvoiceSetup, ExchangeCase, HttpCase):
 
     def remote(self, balance, doc=None):
         self.job = (doc or self.doc).qbd_jobs
-        return self.returned().replace('>TX<',f'>TX{self.job.id}<').replace(
+        d = self.job.snapshot_payload
+        return self.returned(d['Subtotal']).replace('>80.00<', '>'+d['SalesTaxTotal']+'<').replace('>TX<',f'>TX{self.job.id}<').replace(
             '<BalanceRemaining>0.00',f'<BalanceRemaining>{balance}')
 
     def export(self, doc=None):
@@ -65,7 +66,7 @@ class TestPayments(fixture.InvoiceSetup, ExchangeCase, HttpCase):
         self.connect()
         for _ in range(2):
             self.receive(response(self.send(),code='1'))
-        body = self.remote('1080.00',doc)
+        body = self.remote(doc.amount_total,doc)
         self.assertEqual(self.receive(response(self.send(),body).replace('<QBXMLMsgsRs>',
             f'<QBXMLMsgsRs messageSetStatusCode="0" newMessageSetID="{self.job.recovery}">')),80)
         self.assertEqual(self.receive(response(self.send(),body)),90)

@@ -335,12 +335,13 @@ class Batch(models.Model):
 
     @api.depends('job_ids.state','job_ids.verification','job_ids.actual','job_ids.expected',
                  'job_ids.untaxed','job_ids.tax','job_ids.accepted_total','job_ids.difference',
-                 'job_ids.binding_id','job_ids.dispatched_at','job_ids.financial','job_ids.divergent')
+                 'job_ids.issue_ids.state','job_ids.binding_id','job_ids.dispatched_at','job_ids.financial','job_ids.divergent')
     def _controls(self):
         for batch in self:
             jobs = batch.job_ids.filtered('financial')
             accepted = jobs.filtered('binding_id')
-            verified = accepted.filtered(lambda j: j.state == j.verification == 'verified' and not j.divergent)
+            verified = accepted.filtered(lambda j: j.state == j.verification == 'verified' and not j.divergent
+                and (not j.payment_id or not j._open_issues()))
             batch.queued_count = len(jobs.filtered(lambda j:j.state=='queued'))
             batch.sent_count = len(jobs.filtered('dispatched_at'))
             batch.accepted_count = len(accepted)

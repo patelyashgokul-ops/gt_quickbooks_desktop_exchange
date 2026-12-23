@@ -56,7 +56,7 @@ class Job(models.Model):
             ('job_id','!=',self.id), ('job_id.state','not in',['cancelled','failed'])])
         for row in others:
             j = row.job_id
-            if j.state == 'queued' and j.id > self.id:
+            if j.state in ('queued','blocked') and j.id > self.id and not j.dispatched_at:
                 continue
             require(j.state == j.verification == 'verified' and not j._diverged() and not j._open_issues()
                     and j.binding_id.verification_state == 'verified' and j.cleanup not in ('pending','review'),
@@ -126,7 +126,8 @@ class Session(models.Model):
                 if not actual['differences'] and actual['ExternalGUID'] and guid(actual['ExternalGUID']) == guid(known.job_uuid):
                     continue
             row = self._comparison(job, kind, node, data)
-            if not any(e.id != row.id and e.txn == txn and e.decision == 'unrelated'
+            own_guid = row.details.get('ExternalGUID')
+            if (own_guid and guid(own_guid) == guid(job.job_uuid)) or not any(e.id != row.id and e.txn == txn and e.decision == 'unrelated'
                        and e.details == row.details and e.result != 'unavailable' for e in job.evidence_ids):
                 conflict = True
             else:

@@ -332,7 +332,7 @@
                 <field name="evidence_ids" readonly="1" invisible="not financial">
                   <list><field name="create_date"/><field name="stage"/><field name="txn"/><field name="result" widget="badge"/><field name="comparison" string="Expected / returned"/><button name="action_review" type="object" string="Review" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" invisible="stage not in ['Reference','CustomerDate','Candidate'] or not txn"/></list>
                 </field>
-                <field name="attempt_ids" readonly="1"/>
+                <field name="issue_ids" readonly="1"/><field name="attempt_ids" readonly="1"/>
             </sheet></form>
         </field>
     </record>

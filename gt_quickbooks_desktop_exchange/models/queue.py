@@ -27,7 +27,7 @@ class Document(models.AbstractModel):
 
     document_type = fields.Selection(DOCUMENTS, required=True)
     move_id = fields.Many2one('account.move', index=True, ondelete='restrict', check_company=True)
-    payment_id = fields.Many2one('account.payment', ondelete='restrict', check_company=True)
+    payment_id = fields.Many2one('account.payment', index=True, ondelete='restrict', check_company=True)
     source_fingerprint = fields.Char(required=True)
 
     @api.constrains('document_type', 'move_id', 'payment_id', 'company_id')
@@ -88,13 +88,15 @@ class Batch(models.Model):
     failed_count = fields.Integer(compute='_summary', store=True)
     uncertain_count = fields.Integer(compute='_summary', store=True)
 
-    @api.depends('job_ids.state','job_ids.verification','job_ids.divergent')
+    @api.depends('job_ids.state','job_ids.verification','job_ids.divergent','job_ids.issue_ids.state',
+                 'excluded_count')
     def _summary(self):
         for row in self:
             counts = Counter(job.state for job in row.job_ids)
             row.total_count = sum(counts.values())
             exceptions = row.job_ids.filtered(lambda job:job.financial and (
-                job.divergent or job.verification in ('mismatch','unavailable','remote_missing','requires_review')))
+                job.divergent or (job.payment_id and any(i.state != 'resolved' for i in job.issue_ids))
+                or job.verification in ('mismatch','unavailable','remote_missing','requires_review')))
             row.completed_count = counts['verified'] - len(exceptions.filtered(lambda job:job.state=='verified'))
             row.blocked_count = counts['blocked']
             row.failed_count = counts['failed']
@@ -105,6 +107,8 @@ class Batch(models.Model):
                 row.state = 'draft'
             elif counts['cancelled'] == row.total_count:
                 row.state = 'cancelled'
+            elif row.completed_count == row.total_count and row.document_type == 'customer_payment' and row.excluded_count:
+                row.state = 'completed_with_exceptions'
             elif row.completed_count == row.total_count:
                 row.state = 'completed'
             elif exceptions and not row.pending_count:
@@ -152,6 +156,7 @@ class Job(models.Model):
     acknowledged_at = fields.Datetime()
     verified_at = fields.Datetime()
     attempt_count = fields.Integer()
+    issue_ids = fields.One2many('gt.qbd.exception', 'job_id')
     attempt_ids = fields.One2many('gt.qbd.attempt', 'job_id')
     next_retry_at = fields.Datetime(index=True)
     binding_id = fields.Many2one('gt.qbd.binding', check_company=True, ondelete='restrict')

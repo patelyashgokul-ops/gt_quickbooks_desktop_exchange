@@ -47,6 +47,10 @@ class Readback(models.Model):
         self._review()
         require(isinstance(reason,str) and 10 <= len(reason.strip()) <= 500, 'Document independent evidence.')
         job = self.job_id.sudo()
+        if job.payment_id:
+            require(link or not self.details.get('ExternalGUID')
+                    or guid(self.details['ExternalGUID']) != guid(job.job_uuid),
+                    'The original external identity cannot be dismissed.')
         if link:
             require(self.stage=='Candidate' and self.result=='verified',
                     'Request a matching exact TxnID comparison first.')
