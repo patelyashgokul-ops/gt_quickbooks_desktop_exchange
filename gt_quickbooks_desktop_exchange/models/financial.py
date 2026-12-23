@@ -61,7 +61,7 @@ class Readback(models.Model):
                     'The source or company identity changed.')
             require(not any(r.stage in ('Candidate','Reference','CustomerDate') and r.txn
                             and r.txn != self.txn and r.decision!='unrelated' for r in job.evidence_ids),
-                    'Resolve other transaction candidates first.')
+                    'Resolve other payment candidates first.' if job.payment_id else 'Resolve other invoice candidates first.')
             require(not self.details.get('ExternalGUID') or guid(self.details['ExternalGUID']) == guid(job.job_uuid),
                     'Conflicting external transaction identity.')
             if job.payment_id and job.dispatched_at:

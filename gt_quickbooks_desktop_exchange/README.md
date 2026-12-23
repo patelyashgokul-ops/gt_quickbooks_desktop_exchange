@@ -1,8 +1,10 @@
 # QuickBooks Desktop Exchange
 
-Golok Technology · 20.0.3.0.0 · Odoo 20 Community · OPL-1 · USD 219
+Golok Technology · 20.0.4.0.0 · Odoo 20 Community · OPL-1 · USD 219
 
-**Invoice preflight and simulated verification. Live writes are disabled.** See the [invoice guide](INVOICES.md) and [Phase 3 evidence](PHASE3.md). The target is US QuickBooks Desktop Enterprise 24.0 with USD and multicurrency disabled. Genuine interoperability has not been verified. Do not deploy against a customer file. See [Phase 2 evidence](PHASE2.md) and [protocol register](PROTOCOL.md).
+See the [customer payment guide](PAYMENTS.md) and [Phase 4 evidence](PHASE4.md).
+
+**Invoice and receipt preflight and simulated verification. Live writes are disabled.** See the [invoice guide](INVOICES.md) and [Phase 3 evidence](PHASE3.md). The target is US QuickBooks Desktop Enterprise 24.0 with USD and multicurrency disabled. Genuine interoperability has not been verified. Do not deploy against a customer file. See [Phase 2 evidence](PHASE2.md) and [protocol register](PROTOCOL.md).
 
 [Request a demo](mailto:patelyash.gokul@gmail.com?subject=Schedule%20Demo%20-%20QuickBooks%20Desktop%20Exchange) · [Acceptance register](ACCEPTANCE.md) · [Phase 1 evidence](PHASE1.md)
 
@@ -31,7 +33,7 @@ Completed attempts and acknowledged bindings are retained indefinitely. No appli
 
 - A customer invoice is account.move with move_type out_invoice and state posted. Draft and cancel are ineligible. Inspect line_ids and account_id.account_type asset_receivable on account.move.line.
 - Customer receipts use account.payment with partner_type customer and payment_type inbound. States are draft, paid, reconciled, canceled and rejected. The journal_id and payment_method_line_id identify the journal and method. The optional move_id links to a journal entry. A paid state alone proves no allocation.
-- Follow matched_debit_ids and matched_credit_ids to account.partial.reconcile debit_move_id and credit_move_id. Reconcile amount is in company currency. Check debit_amount_currency and credit_amount_currency against the corresponding sides. Future allocation must verify the payment move and each invoice line, reversals and outstanding amounts.
+- Follow matched_debit_ids and matched_credit_ids to account.partial.reconcile debit_move_id and credit_move_id. Reconcile amount is in company currency. Check debit_amount_currency and credit_amount_currency against the corresponding sides. Receipt preflight verifies the payment move and each invoice line, reversals and outstanding amounts.
 - Compare currency_id with company_id.currency_id and use res.currency.rounding and compare_amounts. No foreign currency workflow exists. account.account uses company_ids. Journals and taxes use company_id. product.product delegates to the template and partners and products may be shared.
 - res.company._get_user_fiscal_lock_date(journal) combines fiscal, hard and applicable journal locks. Tax locks are separate. Preserve standard access checks and lock enforcement. This add-on does no accounting posting. Accounting roles such as account.group_account_invoice, account.group_account_readonly and account.group_account_manager remain independent of exchange roles.
 
@@ -48,7 +50,7 @@ For a local demonstration without a Windows client, use only the disposable Odoo
 3. Install the [official Windows Web Connector](https://developer.intuit.com/app/developer/qbdesktop/docs/get-started/get-started-with-quickbooks-web-connector). Back up a disposable US USD test file and verify restore procedures. In Guided setup save the exact QuickBooks company name. Leave the optional path blank for the currently open file. Rotate credentials and download the QWC. Phase 1 unenrolled connections with legacy OwnerIDs need rotation. Previously verified legacy identities require a reviewed migration. Never edit identifiers in SQL.
 4. Open the intended file as administrator, add the QWC and grant minimum integrated application access. Avoid unattended and sensitive personal data permissions. Enter the one-time password. QBWC can write its FileID extension during enrollment. The module only sends queries. A copy or restore can keep the same markers. **Suspend before copying, restoring, moving or migrating.** Isolate the old file, investigate the path, name and backup provenance, then explicitly reverify. Never transfer bindings to a different file. A changed enrolled name requires controlled review.
 5. Queue verification and run Update Selected. Five minutes is a suggested client schedule. Work waits while QBWC is closed. Reopen setup and review product, name and currency before confirming. Authentication alone grants no mapping readiness. If the SDK omits the home currency, verify USD manually in the intended file. Record an evidence reference and either the observed closing date or explicit absence under Accounting Preferences. Confirm and repeat verification within one hour. Missing multicurrency status, enabled multicurrency and foreign currency fail closed. A returned closing date takes precedence over manual evidence. No closing password is requested. Missing evidence blocks date validation. The strictest configured, observed, company lock and exchange-start restriction applies.
-6. Select Refresh Masters and run another update. Review Master Discovery Runs and Remote References. The assistant filters local options by existing active mappings and remote options by connection and category. Operators draft explicit pairs. Managers check details and approve. Archive before replacement. Top-level customers, service and non-inventory items with active income accounts, ordinary bank and AR accounts, simple percentage sales tax items and matching taxability codes are candidates. Exclude jobs, groups, inventory, special clearing accounts including Undeposited Funds, complex taxes and date-driven or discounted terms. Check inbound journal and method semantics manually. Standard terms require matching days. No payment processing occurs.
+6. Select Refresh Masters and run another update. Review Master Discovery Runs and Remote References. The assistant filters local options by existing active mappings and remote options by connection and category. Operators draft explicit pairs. Managers check details and approve. Archive before replacement. Top-level customers, service and non-inventory items with active income accounts, ordinary bank and AR accounts, simple percentage sales tax items and matching taxability codes are candidates. Exclude jobs, groups, inventory, special accounts except the reviewed outstanding receipts mapping to Undeposited Funds, complex taxes and date-driven or discounted terms. Check inbound journal and method semantics manually. Standard terms require matching days. No payment processing occurs.
 
 ## Troubleshooting
 
@@ -59,11 +61,11 @@ For a local demonstration without a Windows client, use only the disposable Odoo
 
 ## Financial contract
 
-See [invoice controls](INVOICES.md) and [recovery protocol](PROTOCOL.md). Future allocations must check the job's private payment identity service and independently validate reconciliation, currency, customer, account and available balances. A binding alone does not authorize allocation. There is no payment export, remote editing, deletion or automatic master creation.
+See [invoice controls](INVOICES.md) and [recovery protocol](PROTOCOL.md). Receipt allocations check the job's private payment identity service and independently validate reconciliation, currency, customer, account and available balances. A binding alone does not authorize allocation. There is no live payment export, remote editing, deletion or automatic master creation.
 
 ## Testing
 
-See [Phase 3 tests](PHASE3.md) and [earlier coverage](PHASE2.md). Use disposable databases exclusively.
+See [Phase 4 tests](PHASE4.md), [Phase 3 tests](PHASE3.md) and [earlier coverage](PHASE2.md). Use disposable databases exclusively.
 
 Odoo discovers tests under tests/. The committed concurrency fixtures require a database starting ``gtqbd_p1_`` with QBD_DISPOSABLE set to its exact name. Each race uses two backend processes and synchronized worker threads. Synthetic posted invoices exist only in disposable tests. Test helpers simulate discovery and responses without contacting QuickBooks.
 

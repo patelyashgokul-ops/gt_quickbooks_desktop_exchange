@@ -1,6 +1,6 @@
 # Acceptance register
 
-T numbers refer to Phase 1. See [Phase 2 evidence](PHASE2.md) for test names, commands and limitations. Verification covers the inspected Community revision and synthetic data only. [Phase 3 report](PHASE3.md) records actual executions. References to methods indicate coverage, not live certification. Phase 3 verified status applies only to the documented local subset, including simulated QBWC. AC-43 remains blocked.
+T numbers refer to Phase 1. See [Phase 2 evidence](PHASE2.md) for test names, commands and limitations. Verification covers the inspected Community revision and synthetic data only. [Phase 3 report](PHASE3.md) records actual executions. References to methods indicate coverage, not live certification. See [Phase 4 evidence](PHASE4.md) for receipt test coverage. Verified status applies only to the documented local subset, including simulated QBWC. AC-43 remains blocked.
 
 | ID | Criterion | Status | Evidence or remaining scope |
 |---|---|---|---|
@@ -22,14 +22,14 @@ T numbers refer to Phase 1. See [Phase 2 evidence](PHASE2.md) for test names, co
 | AC-16 | Remote invoice amount verification. | Implemented and verified | test_http_invoice, test_difference and test_compare. Live evidence pending. |
 | AC-17 | Remote transaction binding. | Implemented and verified | test_http_invoice and test_review. Independent device checks pending. |
 | AC-18 | Invoice duplicate protection. | Implemented and verified | test_candidate, test_lost, test_http_invoice and local unique constraints. |
-| AC-19 | Concurrent queue protection. | Implemented and verified | test_19_enqueue, test_protocol_race and test_invoice_send_race use independent PostgreSQL workers. |
-| AC-20 | Invoice-before-payment dependency. | Partially implemented | _payment_identity, test_difference and test_external_change. No allocation. |
-| AC-21 | Partial payment allocation. | Planned for a later phase | Reconciliation workflow |
-| AC-22 | Multiple payment allocation. | Planned for a later phase | Reconciliation workflow |
-| AC-23 | Multiple invoice allocation. | Planned for a later phase | Reconciliation workflow |
-| AC-24 | Over-allocation protection. | Planned for a later phase | Reconciliation workflow |
-| AC-25 | Unallocated payment protection. | Planned for a later phase | Reconciliation workflow |
-| AC-26 | Payment duplicate protection. | Partially implemented | Document key and nullable-safe uniqueness. Payment workflow pending |
+| AC-19 | Concurrent queue protection. | Implemented and verified | test_19_enqueue, test_protocol_race and test_invoice_send_race and test_payment_send_race use independent PostgreSQL workers. |
+| AC-20 | Invoice-before-payment dependency. | Partially implemented | test_source, test_dependency_matrix and test_multi. Historical cutover cases are restricted. |
+| AC-21 | Partial payment allocation. | Implemented and verified | test_partial verifies exact receipt and open amount. |
+| AC-22 | Multiple payment allocation. | Implemented and verified | test_sequential verifies three successive receipts. |
+| AC-23 | Multiple invoice allocation. | Implemented and verified | test_demonstration verifies USD 10,000 across three invoices. |
+| AC-24 | Over-allocation protection. | Implemented and verified | test_balance_and_cutover, test_external_balance and test_lost_overlap. Desktop race remains. |
+| AC-25 | Unallocated payment protection. | Implemented and verified | test_source and test_mixed. |
+| AC-26 | Payment duplicate protection. | Partially implemented | test_mixed, test_lost_overlap, test_partial and SQL operation key. Live duplicate review remains unverified. |
 | AC-27 | Closed-date protection. | Implemented and verified | test_dates and test_change_after_queue |
 | AC-28 | Closing date revalidation. | Implemented and verified | test_changed_remote_period and test_change_after_queue verify the Desktop cutoff and manager cutoff. |
 | AC-29 | Failed response integrity. | Implemented and verified | test_rejection and test_unknown_status. Other errors stay uncertain. |
@@ -47,5 +47,5 @@ T numbers refer to Phase 1. See [Phase 2 evidence](PHASE2.md) for test names, co
 | AC-41 | Inventory side-effect prevention. | Implemented and verified | test_master_constraints blocks inventory items. Live inventory and COGS inspection pending. |
 | AC-42 | Unsupported currency protection. | Implemented and verified | test_edge_documents rejects EUR and test_rejections covers remote currency. |
 | AC-43 | Real Desktop integration testing. | Blocked | Blocked pending genuine Enterprise 24.0 US USD and QBWC |
-| AC-44 | Installation and upgrade regression. | Implemented and verified | See PHASE3.md for retained records, synthetic approval and installation evidence. |
+| AC-44 | Installation and upgrade regression. | Implemented and verified | See PHASE3.md and PHASE4.md for retention checks and synthetic binding. |
 | AC-45 | Publication readiness. | Planned for a later phase | Requires all later phases and live evidence |
