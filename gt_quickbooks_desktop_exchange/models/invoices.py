@@ -298,6 +298,13 @@ class InvoiceJob(models.Model):
                 and job.cleanup != 'review'
                 and all(m.state == 'approved' and m.connection_id == c for m in job.mapping_ids) and not job.env['gt.qbd.exception'].search_count(
                     [('job_id','=',job.id), ('state','!=','resolved')])):
+            frozen = job.snapshot_payload['mappings']
+            if len(frozen) != len(job.mapping_ids) or any(
+                frozen.get(str(m.id), [])[2:] != [m.remote_record_id.remote_list_id,
+                    m.remote_record_id.remote_edit_sequence, m.remote_record_id.details]
+                or not m.remote_record_id.remote_active or not c._fresh(m.remote_record_id.last_verified_at)
+                for m in job.mapping_ids):
+                return False
             references = {m.mapping_type:m.remote_record_id for m in job.mapping_ids
                           if m.state=='approved' and m.connection_id==c}
             for kind,tag in [('customer','CustomerRef'),('receivable_account','ARAccountRef')]:

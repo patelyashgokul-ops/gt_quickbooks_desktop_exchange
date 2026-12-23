@@ -58,7 +58,7 @@
     <field name="model">gt.qbd.review</field>
     <field name="arch" type="xml">
       <form>
-        <group><field name="evidence_id" readonly="1"/><field name="move_id"/><field name="partner_id"/><field name="invoice_date"/>
+        <group><field name="evidence_id" readonly="1"/><field name="payment_id" invisible="not payment_id"/><field name="move_id" invisible="payment_id"/><field name="partner_id"/><field name="invoice_date"/>
           <field name="txn"/><field name="comparison"/><field name="details"/>
           <field name="reason" placeholder="Independent accounting evidence and review reference"/></group>
         <footer>

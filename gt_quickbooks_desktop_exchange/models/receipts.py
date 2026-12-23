@@ -90,12 +90,15 @@ def inspect(c, p, maps):
         except ValidationError as exc:
             raise ValidationError(code + ' - ' + str(exc)) from exc
         ref = mapping.remote_record_id
+        require(ref.details.get('projection') == 3 and ref.remote_edit_sequence and
+                ref.seen_run_id.state == 'completed' and ref.seen_run_id.connection_id == c and
+                len(ref.remote_list_id) <= 36, code + ' - Refresh reference discovery.')
         if field == 'method':
             require(ref.details.get('PaymentMethodType') in (
                 'Cash','Check','Other','ECheck','DebitCard','AmericanExpress','Discover','MasterCard','OtherCreditCard','Visa'),
                 code + ' - Unsupported receipt method.')
         data[tag] = ref.remote_list_id
-        used[str(mapping.id)] = [kind, ref.id, ref.remote_list_id, ref.remote_edit_sequence]
+        used[str(mapping.id)] = [kind, ref.id, ref.remote_list_id, ref.remote_edit_sequence, ref.details]
     for row in data['allocations']:
         inv = p.env['account.move'].browse(row['invoice'])
         inv.check_access('read')
@@ -110,5 +113,5 @@ def inspect(c, p, maps):
         row.update(txn=txn, dependency=job.id, binding=job.binding_id.id, original=frozen['original'])
     data.update(version=1, protocol='13.0', policy='posted', file=c.verified_company_identity,
                 mappings=used, revision=c.mapping_revision, original=data['TotalAmount'],
-                start=str(c.exchange_start_date), allocation_hash=checksum(data['allocations']))
+                start=str(c.exchange_start_date), cutoff=str(c._boundary()), allocation_hash=checksum(data['allocations']))
     return data

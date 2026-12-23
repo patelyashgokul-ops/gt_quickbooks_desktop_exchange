@@ -36,7 +36,7 @@ class Readback(models.Model):
         self.connection_id._lock()
         self.job_id._lock()
         self._lock()
-        require(self.txn and not self.decision and self.job_id.state in ('blocked','uncertain')
+        require(self.stage in ('Reference','CustomerDate','Candidate') and self.txn and not self.decision and self.job_id.state in ('blocked','uncertain')
                 and not self.job_id.binding_id, 'Review is unavailable.')
 
     def action_check(self):
@@ -59,6 +59,9 @@ class Readback(models.Model):
                     'Resolve other invoice candidates first.')
             require(not self.details.get('ExternalGUID') or guid(self.details['ExternalGUID']) == guid(job.job_uuid),
                     'Conflicting external invoice identity.')
+            if job.payment_id and job.dispatched_at:
+                require(self.details.get('ExternalGUID') and guid(self.details['ExternalGUID']) == guid(job.job_uuid),
+                        'Lost acknowledgement requires the original external identity.')
             job._bind(self.details, existing=True)
             if job.payment_id:
                 job._update(dict(verification='pending'))
@@ -313,6 +316,7 @@ class CandidateReview(models.TransientModel):
     _description = 'Existing Desktop invoice investigation'
 
     evidence_id = fields.Many2one('gt.qbd.readback', required=True)
+    payment_id = fields.Many2one(related='evidence_id.job_id.payment_id', compute_sudo=False)
     move_id = fields.Many2one(related='evidence_id.job_id.move_id')
     partner_id = fields.Many2one(related='move_id.partner_id')
     invoice_date = fields.Date(related='move_id.invoice_date')
@@ -355,5 +359,5 @@ class ReviewAction(models.Model):
     def action_review(self):
         self._review()
         return dict(type='ir.actions.act_window', res_model='gt.qbd.review', target='new',
-                    name='Review existing invoice', view_mode='form', context={'default_evidence_id':self.id})
+                    name='Review existing transaction', view_mode='form', context={'default_evidence_id':self.id})
 
