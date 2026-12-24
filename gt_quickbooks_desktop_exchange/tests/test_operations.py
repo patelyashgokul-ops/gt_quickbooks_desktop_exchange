@@ -330,3 +330,51 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
         self.assertEqual(j.remote_txn,'P'+str(j.id))
         self.assertEqual(len(j.attempt_ids),1)
 
+
+    def test_workbench_browser(self):
+        self.accountant(self.manager)
+        self.export()
+        self.request(self.doc.qbd_jobs)
+        self.observe(self.remote(1080))
+        job, _query = self.dispatch(self.pay(),self.remote(1080))
+        self.call('closeConnection')
+        self.env.invalidate_all()
+        self.assertEqual(job.state,'uncertain')
+        self.conn.write(dict(configured_closing_date=self.doc.date))
+        self.wizard(self.make())
+        action = self.env.ref('gt_quickbooks_desktop_exchange.dashboard')
+        self.browser_js('/odoo/action-%s' % action.id, """
+            (async () => {
+                const wait = async selector => {
+                    for (let i=0; i<150; i++) {
+                        const el = [...document.querySelectorAll(selector)].find(n => n.getClientRects().length);
+                        if (el) return el;
+                        await new Promise(resolve => setTimeout(resolve,100));
+                    }
+                    throw Error(selector + ' ' + document.body.innerText.slice(0,500));
+                };
+                const click = async s => (await wait(s)).click();
+                const menu = async (section, item) => {
+                    for (const name of [section,item]) {
+                        await click('[data-menu-xmlid="gt_quickbooks_desktop_exchange.' + name + '"]');
+                    }
+                };
+                await wait('.o_qbd_dashboard');
+                await menu('issues','recovery_cases_menu');
+                await click('tr.o_data_row td[name="dispatched_at"]');
+                await wait('button[name="action_open_note"]');
+                await menu('issues','menu_period');
+                await click('tr.o_data_row td[name="source_date"]');
+                await wait('button[name="action_resolve"]');
+                await menu('reports','reconciliation_runs_menu');
+                await click('tr.o_data_row td[name="started_at"]');
+                await wait('.o_field_widget[name="controls"]');
+                await menu('reports','batch_report_menu');
+                await wait('td[name="remaining_total"]');
+                await menu('exchange','menu_action_29');
+                await click('tr.o_data_row td[name="payment_id"]');
+                await wait('.o_field_widget[name="allocation_ids"] td[name="amount"]');
+                console.log('test successful');
+            })().catch(error => console.error(error.message));
+        """,login=self.manager.login,timeout=120)
+
