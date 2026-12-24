@@ -238,7 +238,7 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
                 page.querySelector('.qbd_cards button').click();
                 await wait('.o_list_view');
                 console.log('test successful');
-            })();
+            })().catch(error => console.error(error.message));
         """,login=self.operator.login,timeout=90)
 
     def test_distributor(self):

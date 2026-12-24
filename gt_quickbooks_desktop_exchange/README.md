@@ -1,8 +1,8 @@
 # QuickBooks Desktop Exchange
 
-Golok Technology · 20.0.4.0.0 · Odoo 20 Community · OPL-1 · USD 219
+Golok Technology · 20.0.5.0.0 · Odoo 20 Community · OPL-1 · USD 219
 
-See the [customer payment guide](PAYMENTS.md) and [Phase 4 evidence](PHASE4.md).
+See the [operations guide](OPERATIONS.md), [Phase 5 report](PHASE5.md), [test matrix](P5_TESTS.md), [customer payment guide](PAYMENTS.md) and [Phase 4 evidence](PHASE4.md).
 
 **Invoice and receipt preflight and simulated verification. Live writes are disabled.** See the [invoice guide](INVOICES.md) and [Phase 3 evidence](PHASE3.md). The target is US QuickBooks Desktop Enterprise 24.0 with USD and multicurrency disabled. Genuine interoperability has not been verified. Do not deploy against a customer file. See [Phase 2 evidence](PHASE2.md) and [protocol register](PROTOCOL.md).
 
@@ -25,7 +25,7 @@ A job starts in draft. Validation can block it or queue it. The claim checks sou
 
 The local Add key hashes connection UUID, operation, source model and database ID. One logical job persists across retries. Locks serialize enqueue and claim within a file. Unique indexes are the final duplicate guard. Invoice jobs add a versioned financial snapshot and retain exact dispatch text separately. A batch succeeds only when every child is verified. Failed, blocked or uncertain children prevent success.
 
-An accepted response creates a durable binding to the opaque TxnID for the file and transaction type. A ListID identifies a master record. An invoice number is display data. Acknowledged jobs still require independent readback. Rejections fail. Confirmed unsent requests can be retryable. If an Add might have reached Desktop, a lost response means uncertain. Never reissue an uncertain Add based on requestID, time elapsed or manager approval. Preserve the key and original evidence. Investigate supported message-set recovery and remote lookup before accepting a recovered TxnID. Phase 1 has no uncertain replay path. Local uniqueness cannot guarantee exactly-once delivery.
+An accepted response creates a durable binding to the opaque TxnID for the file and transaction type. A ListID identifies a master record. An invoice number is display data. Acknowledged jobs still require independent readback. Rejections fail. Confirmed unsent requests can be retryable. If an Add might have reached Desktop, a lost response means uncertain. Never reissue an uncertain Add based on requestID, time elapsed or manager approval. Preserve the key and original evidence. Investigate supported message-set recovery and remote lookup before accepting a recovered TxnID. Dispatched financial replay is disabled. Local uniqueness cannot guarantee exactly-once delivery.
 
 Completed attempts and acknowledged bindings are retained indefinitely. No application role can delete history. Protect backups and restrict database administration. Privileged database changes or uninstall can destroy audit evidence.
 

@@ -1,34 +1,34 @@
 <templates xml:space="preserve">
 <t t-name="gt_quickbooks_desktop_exchange.Dashboard">
   <main class="o_qbd_dashboard h-100 overflow-auto p-3 p-lg-4">
-    <t t-set="d" t-value="state.data"/>
+    <t t-set="d" t-value="this.state.data"/>
     <div class="mx-auto" style="max-width:1320px">
       <h1>QuickBooks Exchange</h1>
-      <fieldset class="d-flex flex-wrap gap-3 align-items-end mb-3" t-att-disabled="state.busy">
+      <fieldset class="d-flex flex-wrap gap-3 align-items-end mb-3" t-att-disabled="this.state.busy">
         <label>Company
           <select class="form-select" t-on-change="ev => this.load(Number(ev.target.value), false)">
-            <option t-foreach="d.companies" t-as="c" t-key="c[0]" t-att-value="c[0]" t-att-selected="c[0] === d.company" t-esc="c[1]"/>
+            <option t-foreach="d.companies" t-as="c" t-key="c[0]" t-att-value="c[0]" t-att-selected="c[0] === d.company" t-out="c[1]"/>
           </select>
         </label>
         <label>Connection
           <select class="form-select" t-on-change="ev => this.load(d.company, Number(ev.target.value))">
-            <option t-foreach="d.connections" t-as="c" t-key="c[0]" t-att-value="c[0]" t-att-selected="c[0] === d.connection" t-esc="c[1]"/>
+            <option t-foreach="d.connections" t-as="c" t-key="c[0]" t-att-value="c[0]" t-att-selected="c[0] === d.connection" t-out="c[1]"/>
           </select>
         </label>
-        <label>From<input type="date" class="form-control" t-model="state.start"/></label>
-        <label>Through<input type="date" class="form-control" t-model="state.end"/></label>
+        <label>From<input type="date" class="form-control" t-model="this.state.start"/></label>
+        <label>Through<input type="date" class="form-control" t-model="this.state.end"/></label>
         <button class="btn btn-primary" t-on-click="() => this.load()">Apply and refresh</button>
       </fieldset>
       <p t-if="!d.connection" class="alert alert-info">No connection in this company. Ask a manager to configure Web Connector.</p>
       <t t-else="">
         <section class="bg-white p-3 rounded border mb-3">
-          <strong t-esc="d.health"/> · Period <t t-esc="d.period"/> · Invoice writes <t t-esc="d.invoice_ready ? 'ready' : 'locked'"/> · Receipt writes <t t-esc="d.payment_ready ? 'ready' : 'locked'"/>
-          <strong class="text-danger" t-if="d.hold"> · Review required — <t t-esc="d.hold"/></strong>
-          <div class="text-muted mt-1">Company verified <t t-esc="d.checked || '—'"/> · Last reconciliation <t t-esc="d.reconciled || '—'"/> · UTC</div>
+          <strong t-out="d.health"/> · Period <t t-out="d.period"/> · Invoice writes <t t-out="d.invoice_ready ? 'ready' : 'locked'"/> · Receipt writes <t t-out="d.payment_ready ? 'ready' : 'locked'"/>
+          <strong class="text-danger" t-if="d.hold"> · Review required — <t t-out="d.hold"/></strong>
+          <div class="text-muted mt-1">Company verified <t t-out="d.checked || '—'"/> · Last reconciliation <t t-out="d.reconciled || '—'"/> · UTC</div>
         </section>
         <div class="qbd_cards mb-4">
           <button t-foreach="d.cards" t-as="card" t-key="card.title" class="btn bg-white text-start border p-3" t-on-click="() => this.open(card)">
-            <span t-esc="card.title"/><strong class="fs-2 d-block" t-esc="card.count"/>
+            <span t-out="card.title"/><strong class="fs-2 d-block" t-out="card.count"/>
           </button>
         </div>
         <div class="row g-3">
@@ -37,9 +37,9 @@
             <div class="bg-white rounded border">
               <p class="p-3" t-if="!d.issues.length">No open issues in your scope.</p>
               <button class="btn w-100 text-start border-bottom p-3" t-foreach="d.issues" t-as="issue" t-key="issue.id" t-on-click="() => this.investigate(issue.id)">
-                <span class="badge text-bg-secondary text-uppercase me-2" t-esc="issue.urgency"/>
-                <strong t-esc="issue.reason"/> · <t t-esc="issue.source"/>
-                <div class="text-muted">USD <t t-esc="issue.amount"/> · <t t-esc="issue.owner"/> · Since <t t-esc="issue.since"/> UTC</div>
+                <span class="badge text-bg-secondary text-uppercase me-2" t-out="issue.urgency"/>
+                <strong t-out="issue.reason"/> · <t t-out="issue.source"/>
+                <div class="text-muted">USD <t t-out="issue.amount"/> · <t t-out="issue.owner"/> · Since <t t-out="issue.since"/> UTC</div>
               </button>
             </div>
           </section>
@@ -47,8 +47,8 @@
             <h3>Managed documents · USD</h3>
             <div class="bg-white border rounded p-3">
               <div class="d-flex flex-wrap justify-content-between border-bottom py-2 gap-2" t-foreach="d.totals" t-as="row" t-key="row.title">
-                <strong t-esc="row.title"/>
-                <span t-foreach="row.values" t-as="v" t-key="v[0]"><t t-esc="v[0]"/> <t t-esc="v[1]"/></span>
+                <strong t-out="row.title"/>
+                <span t-foreach="row.values" t-as="v" t-key="v[0]"><t t-out="v[0]"/> <t t-out="v[1]"/></span>
               </div>
               <p class="text-muted mt-2 mb-0">Accounting dates apply to documents. Latest checks cover available observations only. A dash means unavailable. All-date backlogs stay visible.</p>
             </div>

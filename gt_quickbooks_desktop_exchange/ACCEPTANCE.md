@@ -1,6 +1,6 @@
 # Acceptance register
 
-T numbers refer to Phase 1. See [Phase 2 evidence](PHASE2.md) for test names, commands and limitations. Verification covers the inspected Community revision and synthetic data only. [Phase 3 report](PHASE3.md) records actual executions. References to methods indicate coverage, not live certification. See [Phase 4 evidence](PHASE4.md) for receipt test coverage. Verified status applies only to the documented local subset, including simulated QBWC. AC-43 remains blocked.
+For Phase 5 see [test traceability](P5_TESTS.md) and [execution results](PHASE5.md). T numbers below refer to Phase 1. See [Phase 2 evidence](PHASE2.md) for test names, commands and limitations. Verification covers the inspected Community revision and synthetic data only. [Phase 3 report](PHASE3.md) records actual executions. References to methods indicate coverage, not live certification. See [Phase 4 evidence](PHASE4.md) for receipt test coverage. Verified status applies only to the documented local subset, including simulated QBWC. AC-43 remains blocked.
 
 | ID | Criterion | Status | Evidence or remaining scope |
 |---|---|---|---|
@@ -9,7 +9,7 @@ T numbers refer to Phase 1. See [Phase 2 evidence](PHASE2.md) for test names, co
 | AC-03 | Independent company configuration. | Implemented and verified | Independent file setup, tenant and company tests |
 | AC-04 | Authentication rejection. | Implemented and verified | test_auth, test_limit and test_suspended |
 | AC-05 | Session expiry. | Implemented and verified | test_expired, test_scope and legacy ticket scope |
-| AC-06 | Company file mismatch protection. | Partially implemented | test_wrong_file, test_missing_marker, test_file_changed_mid_scan and test_no_identity_replacement. Clones can retain markers |
+| AC-06 | Company file mismatch protection. | Partially implemented | test_wrong_file, test_missing_marker, test_file_changed_mid_scan and test_no_identity_replacement. Report restore freezes writes. Clones can retain markers |
 | AC-07 | QBWC configuration. | Partially implemented | test_qwc, test_invalid_origin. Client import pending |
 | AC-08 | Remote reference discovery. | Partially implemented | test_http, test_discovery, test_distributor_refresh and test_interruption. Real list behavior pending |
 | AC-09 | Customer mapping validation. | Implemented and verified | Commercial partner and current discovery projection. See test_master_constraints. |
@@ -37,7 +37,7 @@ T numbers refer to Phase 1. See [Phase 2 evidence](PHASE2.md) for test names, co
 | AC-31 | Lost acknowledgement recovery. | Partially implemented | test_lost_investigation, test_lost_overlap, test_lost and test_recovery_conflict. No automatic replay. |
 | AC-32 | Duplicate acknowledgement handling. | Implemented and verified | test_http_invoice, test_partial and test_conflicting_ack. Limited to active session. |
 | AC-33 | Remote amount differences. | Implemented and verified | test_mismatch, test_comparison_matrix, test_difference and test_compare. USD only. |
-| AC-34 | External record changes. | Implemented and verified | test_external_balance, test_missing_readback, test_external_change and test_missing_remote. Operator-requested readback only. |
+| AC-34 | External record changes. | Implemented and verified | test_external_balance, test_missing_readback, test_external_change and test_missing_remote. Operator-requested readback and reconciliation. See test_changed_receipt and test_reconciliation_changes. |
 | AC-35 | Audit integrity. | Implemented and verified | Foundation guards, test_lost and test_source_change. Protected job, attempt and comparison history. |
 | AC-36 | Credential confidentiality. | Implemented and verified | test_http monitors authentication logs. Financial XML restricted in test_lost. |
 | AC-37 | Malicious XML rejection. | Implemented and verified | test_xml, callback allowlist and tests/check_contract.py |
@@ -47,5 +47,5 @@ T numbers refer to Phase 1. See [Phase 2 evidence](PHASE2.md) for test names, co
 | AC-41 | Inventory side-effect prevention. | Implemented and verified | test_master_constraints blocks inventory items. Live inventory and COGS inspection pending. |
 | AC-42 | Unsupported currency protection. | Implemented and verified | test_adjustment_and_currency and test_edge_documents reject EUR and test_rejections covers remote currency. |
 | AC-43 | Real Desktop integration testing. | Blocked | Blocked pending genuine Enterprise 24.0 US USD and QBWC |
-| AC-44 | Installation and upgrade regression. | Implemented and verified | See PHASE3.md and PHASE4.md for retention checks and synthetic binding. |
-| AC-45 | Publication readiness. | Planned for a later phase | Requires all later phases and live evidence |
+| AC-44 | Installation and upgrade regression. | Implemented and verified | See PHASE3.md, PHASE4.md and PHASE5.md for retention checks and synthetic binding. |
+| AC-45 | Publication readiness. | Planned for final phase | Requires final verification, publication materials and live evidence |
