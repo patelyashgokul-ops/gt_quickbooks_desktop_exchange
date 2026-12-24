@@ -112,7 +112,11 @@ class TestConcurrency(TransactionCase):
     def test_payment_send_race(self):
         self.financial_race(True)
 
-    def financial_race(self, receipt):
+    def test_abandoned_claim(self):
+        # Leave a committed, expired claim for the separate restart check.
+        self.financial_race(True, abandon=True)
+
+    def financial_race(self, receipt, abandon=False):
         from unittest.mock import patch
         from odoo.tests.common import new_test_user
         from ..models.foundation import PREFIX
@@ -233,6 +237,12 @@ class TestConcurrency(TransactionCase):
             self.assertEqual(len(job.attempt_ids),1)
             self.assertIn('ReceivePaymentAddRq' if receipt else 'InvoiceAddRq',job.exact_request)
             self.assertEqual(job.attempt_ids.request_hash,digest(job.exact_request))
+            if abandon:
+                job.dispatch_session_id._update(dict(expires_at=fields.Datetime.subtract(
+                    fields.Datetime.now(), minutes=1)))
+                self.assertFalse(job.connection_id._live())
+                self.assertFalse(job.case_ids)
+                return
             job.connection_id._callback('closeConnection',dict(ticket=ticket),'race')
             self.assertEqual(job.state,'uncertain')
             self.assertEqual(len(job.case_ids),1)
