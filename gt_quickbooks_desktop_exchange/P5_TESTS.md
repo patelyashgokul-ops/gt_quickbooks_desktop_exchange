@@ -17,8 +17,8 @@ Each row covers the indicated P5-T numbers, inclusive. Names refer to Odoo metho
 | 31–34 | test_compare, test_external_change, test_distributor and test_reconciliation_changes separate subtotal, tax, original and open amount. |
 | 35–40 | test_comparison_matrix, test_changed_receipt, test_multi and test_distributor compare application sets, altered and unexpected targets, missing expected targets, unused amounts and totals. |
 | 41–42 | test_balance_policy covers both USD 10,000 examples. test_queued_receipt_timing and test_reconciliation_changes cover actual queue and HTTP reads. |
-| 43–44 | test_balance_and_cutover, test_cutover, test_external_balance and test_balance_policy. Incomplete or imported openings are conservatively excluded. No certified legacy allocation import. |
-| 45–46 | test_lost_overlap, test_expired, test_queued_receipt_timing. |
+| 43–44 | test_cutover_read, test_balance_and_cutover, test_cutover, test_external_balance and test_balance_policy. Incomplete or imported openings are conservatively excluded. No certified legacy allocation import. |
+| 45–46 | test_uncertain_payment_baseline, test_lost_overlap, test_expired, test_queued_receipt_timing. |
 | 47–48 | test_opposite_and_permissions checks USD +100 and −100, zero net, USD 200 gross, two unresolved exceptions and restricted totals. |
 | 49–51 | test_external_change, test_changed_receipt and test_reconciliation_changes including an EditSequence-only change. |
 | 52–54 | test_source_change, test_partial and test_no_replacement cover draft reset, unreconciliation and cancellation. See test_lifecycle for posting conditions. |
@@ -34,11 +34,11 @@ Each row covers the indicated P5-T numbers, inclusive. Names refer to Odoo metho
 | 95 | Not applicable. Only native Odoo exports. |
 | 96–98 | test_restore_and_diagnostics checks output exclusions. Code inspection confirms a local notification without transmission. |
 | 99–100 | test_dashboard_browser constrains the component to 360px and checks overflow and navigation. test_dashboard_filters_browser checks counts against actual stored records. |
-| 101–105 | test_status_policy, test_replay_prohibited, test_opposite_and_permissions, test_company_scope and test_dashboard. Report access tested through ORM. Native export download not separately automated. |
+| 101–105 | test_status_policy, test_replay_prohibited, test_opposite_and_permissions, test_company_scope and test_dashboard. test_native_export_and_request exercises the date wizard and export_data for lines, runs, jobs and batches. It checks financial access and refuses exact XML. Browser file download untested. |
 | 106–109 | test_restricted_snapshot, test_security, test_34_protection, test_ordinary_creation and test_status_policy. |
 | 110–113 | test_retry, test_expired, test_abandoned_claim, restart check, test_invoice_send_race, test_payment_send_race and test_lost_overlap. |
 | 114–116 | test_reconciliation_changes, test_changed_receipt, test_35_no_live and test_replay_prohibited. Requests asserted to be queries. No independent Desktop ledger inspection. |
-| 117–118 | p5fresh.log and p5upgrade.log, .test/p5migration.py and its retained before/after digests. |
+| 117–118 | p5fresh.log and p5upgrade.log, p5retained.log, .test/p5retain.py and its retained before/after digests. |
 | 119 | test_volume measures dashboard plus batch controls on 100 queued posted invoices. test_dense_preflight and test_distributor_refresh cover 50 five-line invoices and 10,000 master records respectively. |
 | 120 | Odoo module test tag, including earlier suites. See PHASE5.md. |
 

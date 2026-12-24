@@ -33,15 +33,15 @@ For Phase 5 see [test traceability](P5_TESTS.md) and [execution results](PHASE5.
 | AC-27 | Closed-date protection. | Implemented and verified | test_dates, test_date_policy and test_change_after_queue |
 | AC-28 | Closing date revalidation. | Implemented and verified | test_cutoff_changed, test_changed_remote_period and test_change_after_queue verify the Desktop cutoff and manager cutoff. |
 | AC-29 | Failed response integrity. | Implemented and verified | test_rejection and test_unknown_status. Other errors stay uncertain. |
-| AC-30 | Communication failure recovery. | Partially implemented | test_lost, test_timeout and test_interruption. Device interruption pending. |
-| AC-31 | Lost acknowledgement recovery. | Partially implemented | test_lost_investigation, test_lost_overlap, test_lost and test_recovery_conflict. No automatic replay. |
+| AC-30 | Communication failure recovery. | Partially implemented | test_lost, test_timeout, test_interruption and the two-process test_abandoned_claim check. Device interruption pending. |
+| AC-31 | Lost acknowledgement recovery. | Partially implemented | test_invoice_recovery_review, test_lost_investigation, test_lost_overlap, test_lost and test_recovery_conflict. No automatic replay. |
 | AC-32 | Duplicate acknowledgement handling. | Implemented and verified | test_http_invoice, test_partial and test_conflicting_ack. Limited to active session. |
 | AC-33 | Remote amount differences. | Implemented and verified | test_mismatch, test_comparison_matrix, test_difference and test_compare. USD only. |
 | AC-34 | External record changes. | Implemented and verified | test_external_balance, test_missing_readback, test_external_change and test_missing_remote. Operator-requested readback and reconciliation. See test_changed_receipt and test_reconciliation_changes. |
 | AC-35 | Audit integrity. | Implemented and verified | Foundation guards, test_lost and test_source_change. Protected job, attempt and comparison history. |
 | AC-36 | Credential confidentiality. | Implemented and verified | test_http monitors authentication logs. Financial XML restricted in test_lost. |
 | AC-37 | Malicious XML rejection. | Implemented and verified | test_xml, callback allowlist and tests/check_contract.py |
-| AC-38 | RPC and ORM security. | Implemented and verified | test_restricted_snapshot, test_authority, test_permission_withdrawn and test_http_invoice. Operator UI in Chrome. |
+| AC-38 | RPC and ORM security. | Implemented and verified | test_native_export_and_request, test_restricted_snapshot, test_authority, test_permission_withdrawn and test_http_invoice. Operator UI in Chrome. |
 | AC-39 | Multi-company isolation. | Implemented and verified | test_company_scope, test_operator_scope, test_cross_company_selection, test_restricted_snapshot and test_http_invoice deny foreign batches, snapshots and bindings. |
 | AC-40 | Financial batch control totals. | Implemented and verified | test_demonstration, test_mixed, test_batch_and_access, test_rejection, test_lost and test_difference compare counts, expected, accepted, verified and delta totals. |
 | AC-41 | Inventory side-effect prevention. | Implemented and verified | test_master_constraints blocks inventory items. Live inventory and COGS inspection pending. |

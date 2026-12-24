@@ -357,7 +357,11 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
         self.env.invalidate_all()
         self.assertEqual(job.state,'uncertain')
         self.conn.write(dict(configured_closing_date=self.doc.date))
-        self.wizard(self.make())
+        blocked = self.make()
+        self.wizard(blocked)
+        issue = self.env['gt.qbd.exception'].search([('source_move_id','=',blocked.id)])
+        issue.write(dict(resolution_reason='Checked cutoff', evidence_reference='Review 11'))
+        self.conn.write(dict(configured_closing_date=False))
         action = self.env.ref('gt_quickbooks_desktop_exchange.dashboard')
         self.browser_js('/odoo/action-%s' % action.id, """
             (async () => {
@@ -381,10 +385,12 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
                 await wait('button[name="action_open_note"]');
                 await menu('issues','menu_period');
                 await click('tr.o_data_row td[name="source_date"]');
-                await wait('button[name="action_resolve"]');
+                await click('button[name="action_resolve"]');
+                await wait('.o_field_widget[name="resolution_reason"].o_readonly_modifier');
                 await menu('reports','reconciliation_runs_menu');
                 await click('tr.o_data_row td[name="started_at"]');
                 await wait('.o_field_widget[name="controls"]');
+                await wait('.o_field_widget[name="line_ids"] tr.o_data_row');
                 await menu('reports','batch_report_menu');
                 await wait('td[name="remaining_total"]');
                 await menu('exchange','menu_action_29');
@@ -393,6 +399,8 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
                 console.log('test successful');
             })().catch(error => console.error(error.message));
         """,login=self.manager.login,timeout=120)
+        self.env.invalidate_all()
+        self.assertEqual(issue.state,"resolved")
 
 
     def test_dashboard_filters_browser(self):
@@ -400,6 +408,7 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
         self.export()
         self.request(self.doc.qbd_jobs)
         self.observe(self.remote(1080))
+        self.env['gt.qbd.connection'].create({'name':'ZZZ spare connection'})
         action = self.env.ref('gt_quickbooks_desktop_exchange.dashboard')
         self.browser_js('/odoo/action-%s' % action.id, """
             (async () => {
@@ -414,6 +423,13 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
                 await count('1');
                 const page=document.querySelector('.o_qbd_dashboard');
                 if(page.querySelectorAll('select').length!==2) throw Error('Missing selectors');
+                const selector=page.querySelectorAll('select')[1];
+                if(selector.options.length!==2) throw Error('Connection count');
+                for(const [index,expected] of [[1,'0'],[0,'1']]) {
+                    selector.selectedIndex=index;
+                    selector.dispatchEvent(new Event('change',{bubbles:true}));
+                    await count(expected);
+                }
                 const start=page.querySelector('input[type=date]');
                 for(const [date,expected] of [['2099-01-01','0'],['','1']]) {
                     start.value=date;
