@@ -39,3 +39,4 @@ read_reconciliation,Read runs,gt.qbd.reconciliation.run,group_qbd_viewer,r,
 scope_observation,Company observations,gt.qbd.reconciliation.line,,crud,"[('company_id','in',company_ids)]"
 read_observation,Read observations,gt.qbd.reconciliation.line,group_qbd_viewer,r,
 request_reconciliation,Request reconciliation,gt.qbd.reconcile,group_qbd_operator,cru,
+record_note,Record findings,gt.qbd.case.note,group_qbd_manager,cru,

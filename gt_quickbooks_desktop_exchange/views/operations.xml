@@ -1,0 +1,93 @@
+<odoo>
+  <record id="dashboard" model="ir.actions.client">
+    <field name="name">Dashboard</field><field name="tag">gt_qbd.dashboard</field>
+  </record>
+  <menuitem id="dashboard_menu" parent="root" sequence="1" action="dashboard"/>
+  <menuitem id="reports" name="Reports" parent="root" sequence="28"/>
+  <record id="recovery_list" model="ir.ui.view">
+    <field name="model">gt.qbd.recovery.case</field>
+    <field name="arch" type="xml"><list create="0" edit="0" delete="0"><field name="connection_id"/><field name="move_id"/><field name="payment_id"/><field name="amount"/><field name="dispatched_at"/><field name="status_class"/><field name="responsible_user_id"/><field name="state"/></list></field>
+  </record>
+  <record id="recovery_form" model="ir.ui.view">
+    <field name="model">gt.qbd.recovery.case</field>
+    <field name="arch" type="xml"><form create="0" edit="0" delete="0"><sheet><h2>Investigate uncertain dispatch</h2>
+    <p>Review independent evidence and verify the exact TxnID. An empty search does not authorize another Add.</p>
+    <button name="action_search" string="Search via Web Connector" type="object" class="btn-primary" invisible="remote_txn or state == 'awaiting_connector'"/>
+    <button name="action_open_note" string="Record finding" type="object"/>
+    <group><group><field name="connection_id"/><field name="health"/><field name="responsible_user_id"/><field name="job_id"/><field name="move_id"/><field name="payment_id"/><field name="amount"/><field name="state"/><field name="dispatched_at"/><field name="create_date"/></group><group><field name="operation"/><field name="recovery"/><field name="request_hash"/><field name="attempt_id"/><field name="set_status"/><field name="status_class"/><field name="transaction_status"/><field name="remote_txn"/><field name="investigation_count"/><field name="last_investigation_at"/></group></group>
+    <field name="notes"/>
+    <field name="evidence_ids"><list><field name="stage"/><field name="txn"/><field name="result"/><field name="comparison"/><field name="decision"/><button type="object" name="action_review" string="Review" invisible="decision or not txn or stage not in ['Reference','CustomerDate','Candidate']"/></list></field></sheet></form></field>
+  </record>
+  <record id="case_note_form" model="ir.ui.view">
+    <field name="model">gt.qbd.case.note</field>
+    <field name="arch" type="xml"><form><group><field name="case_id" readonly="1"/><field name="note"/></group><footer><button name="action_save" type="object" string="Record finding" class="btn-primary"/><button special="cancel" string="Cancel"/></footer></form></field>
+  </record>
+  <record id="recovery_cases" model="ir.actions.act_window">
+    <field name="name">Recovery Cases</field><field name="res_model">gt.qbd.recovery.case</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <menuitem id="recovery_cases_menu" parent="issues" action="recovery_cases"/>
+  <record id="request_form" model="ir.ui.view">
+    <field name="model">gt.qbd.reconcile</field>
+    <field name="arch" type="xml"><form><group><field name="connection_id"/><field name="date_from"/><field name="date_to"/><field name="exceptions_only"/></group><p>Up to 200 documents. Bound transactions are queried individually through Web Connector.</p><footer><button name="action_start" type="object" string="Request checks" class="btn-primary"/><button special="cancel" string="Cancel"/></footer></form></field>
+  </record>
+  <record id="request_run" model="ir.actions.act_window">
+    <field name="name">Request Reconciliation</field><field name="res_model">gt.qbd.reconcile</field>
+    <field name="view_mode">form</field><field name="target">new</field>
+  </record>
+  <menuitem id="request_run_menu" parent="reports" action="request_run"/>
+  <record id="reconcile_selected" model="ir.actions.server">
+    <field name="name">Reconcile selection</field><field name="model_id" ref="model_gt_qbd_job"/>
+    <field name="binding_model_id" ref="model_gt_qbd_job"/><field name="group_ids" eval="[(4, ref('group_qbd_operator'))]"/>
+    <field name="state">code</field><field name="code">action = records.action_reconcile()</field>
+  </record>
+  <record id="observation_list" model="ir.ui.view">
+    <field name="model">gt.qbd.reconciliation.line</field>
+    <field name="arch" type="xml"><list create="0" edit="0" delete="0"><field name="run_id"/><field name="move_id"/><field name="payment_id"/><field name="status"/><field name="remote_txn"/><field name="expected"/><field name="amount_known"/><field name="observed"/><field name="amount_delta"/><field name="balance_known"/><field name="expected_balance"/><field name="observed_balance"/><field name="balance_delta"/><field name="explained"/><field name="gross"/><field name="remote_at"/></list></field>
+  </record>
+  <record id="observation_form" model="ir.ui.view">
+    <field name="model">gt.qbd.reconciliation.line</field>
+    <field name="arch" type="xml"><form create="0" edit="0" delete="0"><sheet><h2>Document observation · USD</h2>
+    <p>Check amount and balance availability before using numeric values. View evidence for individual allocation differences.</p>
+    <group><group><field name="run_id"/><field name="job_id"/><field name="move_id"/><field name="payment_id"/><field name="remote_txn"/><field name="status"/><field name="exception_id"/><field name="evidence_id"/><field name="baseline_at"/><field name="source_at"/><field name="remote_at"/><field name="retry_at"/><field name="attempts"/></group><group><field name="expected"/><field name="amount_known"/><field name="observed"/><field name="amount_delta"/><field name="expected_tax"/><field name="observed_tax"/><field name="expected_applied"/><field name="observed_applied"/><field name="allocation_gross"/></group></group>
+    <group><group><field name="initial_residual"/><field name="local_residual"/><field name="confirmed"/><field name="pending"/><field name="explained"/></group><group><field name="balance_known"/><field name="expected_balance"/><field name="observed_balance"/><field name="balance_delta"/><field name="net"/><field name="gross"/></group></group></sheet></form></field>
+  </record>
+  <record id="reconciliation_list" model="ir.ui.view">
+    <field name="model">gt.qbd.reconciliation.run</field>
+    <field name="arch" type="xml"><list create="0" edit="0" delete="0"><field name="name"/><field name="company_id"/><field name="connection_id"/><field name="requested_by"/><field name="started_at"/><field name="completed_at"/><field name="state"/></list></field>
+  </record>
+  <record id="reconciliation_form" model="ir.ui.view">
+    <field name="model">gt.qbd.reconciliation.run</field>
+    <field name="arch" type="xml"><form create="0" edit="0" delete="0"><sheet><h2>Reconciliation · USD</h2><group><group><field name="connection_id"/><field name="requested_by"/><field name="started_at"/><field name="completed_at"/></group><group><field name="state"/><field name="date_from"/><field name="date_to"/></group></group>
+    <field name="controls"/><p>Observations are collected over separate cycles. Only use amounts marked known.</p><field name="line_ids"/></sheet></form></field>
+  </record>
+  <record id="reconciliation_runs" model="ir.actions.act_window">
+    <field name="name">Reconciliation Runs</field><field name="res_model">gt.qbd.reconciliation.run</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <menuitem id="reconciliation_runs_menu" parent="reports" action="reconciliation_runs"/>
+  <record id="reconciliation_results" model="ir.actions.act_window">
+    <field name="name">Reconciliation Results</field><field name="res_model">gt.qbd.reconciliation.line</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <menuitem id="reconciliation_results_menu" parent="reports" action="reconciliation_results"/>
+  <record id="exchange_summary" model="ir.actions.act_window">
+    <field name="name">Exchange Summary</field><field name="res_model">gt.qbd.job</field>
+    <field name="view_mode">list,form</field><field name="domain">[('financial','=',True)]</field>
+  </record>
+  <menuitem id="exchange_summary_menu" parent="reports" action="exchange_summary"/>
+  <record id="batch_report" model="ir.actions.act_window">
+    <field name="name">Batch Control Totals</field><field name="res_model">gt.qbd.batch</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <menuitem id="batch_report_menu" parent="reports" action="batch_report"/>
+  <record id="audit_list" model="ir.ui.view">
+    <field name="model">gt.qbd.event</field>
+    <field name="arch" type="xml"><list create="0" edit="0" delete="0"><field name="create_date"/><field name="connection_id"/><field name="actor_id"/><field name="name"/><field name="correlation"/><field name="payload_hash"/></list></field>
+  </record>
+  <record id="audit_history" model="ir.actions.act_window">
+    <field name="name">Audit History</field><field name="res_model">gt.qbd.event</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <menuitem id="audit_history_menu" parent="reports" action="audit_history"/>
+</odoo>

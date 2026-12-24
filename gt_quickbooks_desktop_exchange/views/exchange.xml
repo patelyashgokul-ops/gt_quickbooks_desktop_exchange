@@ -52,6 +52,12 @@
 
             
             <notebook>
+              <page string="Operations">
+                <group><field name="hold_reason" readonly="1"/><field name="hold_since" readonly="1"/>
+                <field name="last_invoice_check" readonly="1"/><field name="last_payment_check" readonly="1"/><field name="last_reconciliation" readonly="1"/></group>
+                <button name="action_restore" string="Report company file restore or migration" type="object" groups="gt_quickbooks_desktop_exchange.group_qbd_manager" confirm="Suspend financial exchange and require enrollment and reconciliation?"/>
+                <button name="action_diagnostics" string="Review support diagnostics" type="object" groups="gt_quickbooks_desktop_exchange.group_qbd_manager"/>
+              </page>
               <page string="Invoice permissions">
                 <p>Live dispatch is locked pending Desktop qualification. Payments are unavailable.</p>
                 <group><field name="discovery_ready"/><field name="invoice_ready"/><field name="approved_by"/><field name="approved_at"/>
@@ -193,7 +199,8 @@
                 <field name="company_id"/>
                 <field name="connection_id"/>
                 <field name="document_type"/>
-                <field name="total_count"/>
+                <field name="selected_count"/><field name="total_count" string="Eligible"/><field name="sent_count"/><field name="accepted_count"/>
+                <field name="expected_total"/><field name="verified_total"/><field name="remaining_total"/>
                 <field name="pending_count"/>
                 <field name="completed_count"/>
                 <field name="blocked_count"/>
@@ -281,7 +288,7 @@
                 <field name="expected" optional="show"/>
                 <field name="actual" optional="show"/>
                 <field name="verification" optional="show" widget="badge"/>
-                <field name="verified_at" optional="hide"/>
+                <field name="customer_id"/><field name="accounting_date"/><field name="acknowledged_at" optional="hide"/><field name="verified_at" optional="show"/><field name="issue_ids" optional="hide"/>
             </list>
         </field>
     </record>
@@ -350,7 +357,7 @@
                 <field name="state"/>
                 <field name="move_id"/>
                 <field name="remote_txn"/>
-                <filter name="invoices" string="Invoice exports" domain="[('financial','=',True)]"/>
+                <field name="payment_id"/><field name="document_type"/><field name="accounting_date"/><filter name="accounting" string="Accounting date" date="accounting_date"/>
                 <separator/>
                 <filter name="waiting" string="Queued" domain="[('state','=','queued')]"/>
                 <filter name="accepted" string="Acknowledged" domain="[('state','=','acknowledged')]"/>
@@ -372,7 +379,8 @@
         <field name="arch" type="xml">
             <list delete="0" duplicate="0" create="0" decoration-danger="state in ['open','failed','uncertain','error','blocked']" decoration-success="state in ['active','approved','verified','completed','resolved']">
                 <field name="exception_type"/>
-                <field name="severity" widget="badge" decoration-danger="severity == 'high'"/>
+                <field name="urgency" widget="badge" decoration-danger="urgency == 'critical'"/>
+                <field name="source_move_id"/><field name="source_payment_id"/><field name="source_date"/><field name="source_amount"/><field name="occurrences"/>
                 <field name="company_id"/>
                 <field name="connection_id"/>
                 <field name="job_id"/>
@@ -394,7 +402,10 @@
             </header>
             <sheet><group><group>
                 <field name="exception_type" readonly="1"/>
-                <field name="severity" readonly="1"/>
+                <field name="urgency" readonly="1"/><field name="occurrences" readonly="1"/><field name="last_detected" readonly="1"/>
+                <field name="source_move_id" readonly="1"/><field name="source_payment_id" readonly="1"/>
+                <field name="source_date"/><field name="source_amount"/><field name="cutoff"/><field name="start_date"/><field name="period_status"/>
+                <button type="object" name="action_refresh" string="Refresh preferences and masters" groups="gt_quickbooks_desktop_exchange.group_qbd_operator"/>
                 <field name="company_id" readonly="1"/>
                 <field name="connection_id" readonly="1" domain="[('company_id','=',company_id)]"/>
                 <field name="job_id" readonly="1"/>
@@ -594,7 +605,7 @@
     <menuitem id="root" name="QuickBooks Exchange" sequence="25" groups="gt_quickbooks_desktop_exchange.group_qbd_viewer" />
     <menuitem id="exchange" name="Exchange" sequence="26" parent="root" />
     <menuitem id="issues" name="Exceptions" sequence="27" parent="root" />
-    <menuitem id="config" name="Configuration" sequence="28" parent="root" />
+    <menuitem id="config" name="Configuration" sequence="29" parent="root" />
     <record id="action_29" model="ir.actions.act_window">
         <field name="name">Exchange Queue</field>
         <field name="res_model">gt.qbd.job</field>

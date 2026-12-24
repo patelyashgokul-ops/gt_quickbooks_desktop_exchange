@@ -175,3 +175,26 @@ class Connection(models.Model):
         return dict(type='ir.actions.client', tag='display_notification', params=dict(
             title='Review before sharing · authorized records only', sticky=True, type='info',
             message=json.dumps(summary, default=str, sort_keys=True)))
+
+
+class Note(models.TransientModel):
+    _name = 'gt.qbd.case.note'
+    _description = 'Record investigation evidence'
+
+    case_id = fields.Many2one('gt.qbd.recovery.case', required=True)
+    note = fields.Text(required=True)
+
+    def action_save(self):
+        self.ensure_one()
+        self.check_access('read')
+        self.case_id.action_note(self.note)
+        return dict(type='ir.actions.client', tag='soft_reload')
+
+
+class CaseAction(models.Model):
+    _inherit = 'gt.qbd.recovery.case'
+
+    def action_open_note(self):
+        self._authorize()
+        return dict(type='ir.actions.act_window', name='Record finding', res_model='gt.qbd.case.note',
+                    target='new', view_mode='form', context=dict(default_case_id=self.id))

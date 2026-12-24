@@ -328,6 +328,7 @@ class InvoiceJob(models.Model):
 class Batch(models.Model):
     _inherit = 'gt.qbd.batch'
 
+    remaining_total = fields.Monetary(compute='_controls')
     control = fields.Text(compute='_controls')
     selected_count = fields.Integer()
     excluded_count = fields.Integer()
@@ -360,6 +361,7 @@ class Batch(models.Model):
                 ('expected_total',jobs,'expected'), ('acknowledged_total',accepted,'accepted_total'),
                 ('verified_total',verified,'actual'), ('total_difference',jobs,'difference')):
                 batch[field] = float(sum(decimal(value) for value in subset.mapped(key)))
+            batch.remaining_total = batch.expected_total - batch.verified_total
             batch.control = ('USD · queued %d · sent %d · acknowledged %d · verified %d · cancelled %d\n'
                              'Untaxed %.2f + tax %.2f = %.2f\nAcknowledged %.2f · verified %.2f · delta %.2f') % (
                 batch.queued_count, batch.sent_count, batch.accepted_count, len(verified), batch.cancelled_count,

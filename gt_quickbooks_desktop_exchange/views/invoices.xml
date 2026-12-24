@@ -82,12 +82,12 @@
   <menuitem id="menu_lost" parent="issues" action="filter_lost"/>
   <record id="filter_amount" model="ir.actions.act_window">
     <field name="name">Financial Differences</field><field name="res_model">gt.qbd.exception</field>
-    <field name="view_mode">list,form</field><field name="domain">[('exception_type','=','amount_difference')]</field>
+    <field name="view_mode">list,form</field><field name="domain">[('exception_type','in',['amount_difference','payment_amount_difference','balance_difference','tax_difference','external_record_changed','payment_allocation_difference','remote_payment_changed','remote_missing','remote_payment_missing','insufficient_evidence'])]</field>
   </record>
   <menuitem id="menu_amount" parent="issues" action="filter_amount"/>
   <record id="filter_changed" model="ir.actions.act_window">
     <field name="name">Source Changes</field><field name="res_model">gt.qbd.exception</field>
-    <field name="view_mode">list,form</field><field name="domain">[('exception_type','=','source_changed')]</field>
+    <field name="view_mode">list,form</field><field name="domain">[('exception_type','in',['source_changed','payment_reversed','payment_source_changed'])]</field>
   </record>
   <menuitem id="menu_changed" parent="issues" action="filter_changed"/>
 </odoo>
