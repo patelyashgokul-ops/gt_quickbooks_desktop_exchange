@@ -32,3 +32,10 @@ private_limit,Internal throttle,gt.qbd.limit,,crud,"[('id','=',0)]"
 scope_allocation,Company applications,gt.qbd.allocation,,crud,"[('company_id','in',company_ids)]"
 read_allocation,Read applications,gt.qbd.allocation,group_qbd_viewer,r,
 use_receipt,Receipt preflight,gt.qbd.receipt,group_qbd_operator,cru,
+scope_case,Company recovery,gt.qbd.recovery.case,,crud,"[('company_id','in',company_ids)]"
+read_case,Read cases,gt.qbd.recovery.case,group_qbd_manager,r,
+scope_reconciliation,Company reconciliation,gt.qbd.reconciliation.run,,crud,"[('company_id','in',company_ids)]"
+read_reconciliation,Read runs,gt.qbd.reconciliation.run,group_qbd_viewer,r,
+scope_observation,Company observations,gt.qbd.reconciliation.line,,crud,"[('company_id','in',company_ids)]"
+read_observation,Read observations,gt.qbd.reconciliation.line,group_qbd_viewer,r,
+request_reconciliation,Request reconciliation,gt.qbd.reconcile,group_qbd_operator,cru,
