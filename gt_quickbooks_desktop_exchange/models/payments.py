@@ -145,6 +145,7 @@ class Receipt(models.TransientModel):
                         unapplied += decimal(p.amount) - sum(decimal(a.amount) for a in
                             p._seek_for_lines()[1].matched_debit_ids)
                     status = 'waiting_for_invoice' if code in ('missing_invoice_binding','invoice_verification_failed') else 'blocked'
+                    self.env['gt.qbd.exception']._preflight_issue(c,p,code)
             results.append(dict(payment=p.id, code=code, status=status, detail=detail))
             report.append(f'{p.display_name} · {status} · {detail}')
             c._event('Receipt preflight '+code, str(p.id))

@@ -243,15 +243,23 @@ class Scoped(models.AbstractModel):
         # Payment evidence follows the underlying accounting permissions.
         if self._name in ('gt.qbd.job','gt.qbd.binding'):
             path = 'payment_id'
-        elif self._name in ('gt.qbd.readback','gt.qbd.allocation','gt.qbd.attempt','gt.qbd.exception'):
+        elif self._name in ('gt.qbd.recovery.case','gt.qbd.reconciliation.line','gt.qbd.readback','gt.qbd.allocation','gt.qbd.attempt','gt.qbd.exception'):
             path = 'job_id.payment_id'
         elif self._name == 'gt.qbd.batch':
             allowed = self.env['account.payment']._access_domain('read')
+            moves = self.env['account.move']._access_domain('read')
+            domain &= Domain('job_ids','not any!', Domain('financial','=',True) & Domain('move_id','!=',False) & Domain('move_id','not any!', moves))
             return domain & (Domain('document_type','!=','customer_payment') |
-                Domain('job_ids','not any', Domain('payment_id','not any', allowed)))
+                Domain('job_ids','not any!', Domain('payment_id','not any!', allowed)))
         else:
             return domain
         allowed = self.env['account.payment']._access_domain('read')
+        prefix = path[:-len('payment_id')]
+        moves = self.env['account.move']._access_domain('read')
+        if self._name == 'gt.qbd.exception':
+            for source, policy in [('source_move_id',moves),('source_payment_id',allowed)]:
+                domain &= Domain(source,'=',False) | Domain(source,'any',policy)
+        domain &= Domain(prefix+'financial','!=',True) | Domain(prefix+'move_id','=',False) | Domain(prefix+'move_id','any',moves)
         domain &= Domain(path,'=',False) | Domain(path,'any',allowed)
         if self._name == 'gt.qbd.allocation':
             domain &= Domain('invoice_job_id.move_id','any',self.env['account.move']._access_domain('read'))

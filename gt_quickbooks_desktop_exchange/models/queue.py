@@ -221,7 +221,7 @@ class Job(models.Model):
     def action_retry(self):
         self._authorize('operator')
         self._lock()
-        require(self.state == 'retryable' and self.connection_id.enabled, 'Retry is unsafe.')
+        require(not self.financial and self.state == 'retryable' and self.connection_id.enabled, 'Retry is unsafe.')
         self.sudo()._transition('queued')
 
     def _claim(self):
@@ -336,7 +336,7 @@ class Attempt(models.Model):
             self.env['gt.qbd.exception']._raise_issue(self.connection_id,
                 'remote_rejection' if rejected else ('uncertain_payment' if job.payment_id else 'uncertain_transaction'), job)
         self._update(dict(result=result, finished_at=fields.Datetime.now(),
-                          response_hash=digest(response) if response else False))
+                          response_hash=digest(response) if response else self.response_hash))
 
 
 class ExceptionRecord(models.Model):
@@ -366,7 +366,7 @@ class ExceptionRecord(models.Model):
         'incompatible_receivable_accounts unsupported_payment_adjustment unallocated_payment payment_overallocation '
         'remote_balance_insufficient closed_payment_period existing_payment_conflict uncertain_payment '
         'payment_amount_difference payment_source_changed payment_reversed remote_payment_missing '
-        'remote_payment_changed external_record_changed'), required=True)
+        'remote_payment_changed external_record_changed restore storage_failure balance_difference remote_missing insufficient_evidence tax_difference'), required=True)
     state = fields.Selection(choices('open investigating resolved'), default='open', required=True, index=True)
     responsible_user_id = fields.Many2one('res.users', check_company=True)
     detected_at = fields.Datetime(default=fields.Datetime.now)
@@ -374,21 +374,6 @@ class ExceptionRecord(models.Model):
     resolved_by = fields.Many2one('res.users')
     resolution_reason = fields.Text()
     evidence_reference = fields.Char()
-
-    @api.model
-    def _raise_issue(self, connection, category, job=None):
-        require(not job or job.connection_id == connection, 'Incorrect exception scope.')
-        issue = self.sudo()._insert(dict(connection_id=connection.id, company_id=connection.company_id.id,
-            exception_type=category, responsible_user_id=connection.responsible_user_id.id,
-            job_id=job.id if job else False))
-        owner = issue.responsible_user_id
-        if (job and job.financial and owner and owner.active and job.company_id in owner.company_ids and
-                (job.move_id or job.payment_id).with_context({}, allowed_company_ids=[job.company_id.id]).with_user(owner).has_access('read') and
-                issue.with_context({}, allowed_company_ids=[job.company_id.id]).with_user(owner).has_access('read')):
-            activity = (job.move_id or job.payment_id).sudo().activity_schedule('mail.mail_activity_data_todo',
-                user_id=owner.id, summary='QuickBooks review - '+category.replace('_',' '))
-            issue._update(dict(activity_id=activity.id))
-        return issue
 
     def action_investigate(self):
         self._authorize('operator')
@@ -401,14 +386,21 @@ class ExceptionRecord(models.Model):
         self._lock()
         if self.state == 'resolved' or vals.keys() - {'resolution_reason', 'evidence_reference', 'responsible_user_id'}:
             raise AccessError('Only open investigation details can be edited.')
-        return self._update(vals)
+        result = self._update(vals)
+        if 'responsible_user_id' in vals:
+            self.sudo()._activity(strict=True)
+            self.job_id.sudo().case_ids._update(dict(responsible_user_id=self.responsible_user_id.id))
+            self.connection_id._event('Assigned exception '+str(self.id), str(self.responsible_user_id.id))
+        return result
 
     def action_resolve(self):
         self._authorize()
+        self.connection_id._lock()
         self._lock()
         require(self.state != 'resolved' and (self.resolution_reason or '').strip()
                 and (self.evidence_reference or '').strip(), 'Enter a reason and evidence reference.')
-        self._update(dict(state='resolved', resolved_at=fields.Datetime.now(), resolved_by=self.env.uid))
+        self._recheck()
+        self._update(dict(active_key=False, state='resolved', resolved_at=fields.Datetime.now(), resolved_by=self.env.uid))
         if self.sudo().activity_id:
             self.sudo().activity_id.action_feedback()
         self.connection_id._event('Resolved '+self.exception_type, str(self.id), digest(self.evidence_reference))

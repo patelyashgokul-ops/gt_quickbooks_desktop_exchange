@@ -55,12 +55,16 @@ class Protocol(models.Model):
         if not c._authenticated(password):
             c._update(dict(last_error='Authentication failed'))
             c._event('Authentication failed')
+            c.env['gt.qbd.exception']._raise_issue(c,'authentication_error')
             return denied
         c._update(dict(last_auth=now(), last_callback=now()))
         run = c.run_id
         if run.state == 'running' and not c._live():
             c._interrupt('Session expired')
         if run.state not in ('queued','running') and c.enabled:
+            c._next_reconciliation()
+            run = c.run_id
+        if run.state not in ('queued','running') and c.enabled and not c.hold_reason:
             job = c.env['gt.qbd.job'].search([('connection_id','=',c.id),('state','=','queued'),
                 ('financial','=',True)], order='id', limit=1)
             if job:
@@ -207,6 +211,8 @@ class Session(models.Model):
         check(not args['hresult'], 'SDK transport error')
         data = args['response']
         msg = xml.messages(data)
+        if self._set_error(msg,data):
+            return -1
         if run.current_query=='Cleanup' and not len(msg):
             return self._financial_receive(msg,data)
         check(len(msg) == 1)

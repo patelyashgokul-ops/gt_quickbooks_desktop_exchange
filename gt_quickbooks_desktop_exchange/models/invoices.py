@@ -25,7 +25,7 @@ class Connection(models.Model):
             c.invoice_ready = bool(DEVICE_VERIFIED and c._authorized_invoice())
 
     def _authorized_invoice(self):
-        return (self.enabled and self.active and self.verified_company_identity and self.exchange_start_date
+        return (not self.hold_reason and self.enabled and self.active and self.verified_company_identity and self.exchange_start_date
                 and self.approved_at and self.approved_by.active and self.sudo().credential_digest
                 and self.company_id in self.sudo().approved_by.company_ids
                 and self.sudo().approved_by.has_group(PREFIX+'manager')
@@ -58,7 +58,10 @@ class Connection(models.Model):
     def _interrupt(self, reason, request_key=None):
         job = self.sudo().run_id.invoice_job_id
         if job and self.run_id.state == 'running':
-            job._interrupted()
+            if self.run_id.sudo().reconciliation_line_id:
+                self.run_id.sudo().reconciliation_line_id._retry()
+            else:
+                job._interrupted()
         super()._interrupt(reason, request_key)
 
     @api.model
@@ -71,9 +74,12 @@ class Connection(models.Model):
             job._diverged()
         if jobs:
             jobs._update(dict(checked_at=now()))
-        for c in self.sudo().search([('run_id.scope','=','invoices'), ('run_id.state','=','running')]):
+        for job in self.env['gt.qbd.job'].sudo().search([('financial','=',True),('state','=','uncertain'),
+                ('case_ids','=',False)], limit=100):
+            job._open_case()
+        for c in self.sudo().search([('run_id.state','=','running')], order='last_callback, id', limit=100):
             c._lock()
-            if c.run_id.state == 'running' and c.run_id.scope == 'invoices' and not c._live():
+            if c.run_id.state == 'running' and not c._live():
                 c._interrupt('Session expired')
 
 
@@ -174,6 +180,7 @@ class Preflight(models.TransientModel):
             code = status.upper()
             if status == 'blocked':
                 code = reason.split(' - ',1)[0] if ' - ' in reason else 'PERIOD'
+                self.env['gt.qbd.exception']._preflight_issue(c,move,code)
             results.append(dict(move=move.id,status=status,code=code,detail=reason))
             report.append(f'{move.display_name} · {status} · {reason}')
             c._event('Preflight '+status+' '+code, str(move.id))
@@ -231,6 +238,10 @@ class InvoiceJob(models.Model):
         self._lock()
         require(self.financial and self.company_id == c.company_id and source.company_id == c.company_id,
                 'Invalid financial job.')
+        if purpose in ('Search','Candidate') and self.sudo().case_ids:
+            case = self.sudo().case_ids
+            case._update(dict(investigation_count=case.investigation_count+1, last_investigation_at=now()))
+            c._event('Investigation '+purpose, self.job_uuid)
         c._queue('invoices')
         c.run_id.sudo()._update(dict(invoice_job_id=self.id, purpose=purpose, candidate_txn=txn))
 
@@ -274,12 +285,10 @@ class InvoiceJob(models.Model):
 
     def _issue(self, kind):
         issues = self.env['gt.qbd.exception'].sudo()
-        if not issues.search_count([('job_id','=',self.id),('exception_type','=',kind),('state','!=','resolved')]):
-            issues._raise_issue(self.connection_id, kind, self)
-            self.connection_id._event(kind, self.job_uuid)
+        return issues._raise_issue(self.connection_id, kind, self)
 
     def _diverged(self):
-        if self.financial and preflight.source(self.move_id) != self.source_fingerprint:
+        if self.financial and not self.divergent and preflight.source(self.move_id) != self.source_fingerprint:
             self._update(dict(divergent=True))
             self._issue('source_changed')
         return self.divergent

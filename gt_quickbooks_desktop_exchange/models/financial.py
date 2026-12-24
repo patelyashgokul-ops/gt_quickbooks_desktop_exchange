@@ -64,7 +64,7 @@ class Readback(models.Model):
                     'Resolve other payment candidates first.' if job.payment_id else 'Resolve other invoice candidates first.')
             require(not self.details.get('ExternalGUID') or guid(self.details['ExternalGUID']) == guid(job.job_uuid),
                     'Conflicting external transaction identity.')
-            if job.payment_id and job.dispatched_at:
+            if job.dispatched_at:
                 require(self.details.get('ExternalGUID') and guid(self.details['ExternalGUID']) == guid(job.job_uuid),
                         'Lost acknowledgement requires the original external identity.')
             job._bind(self.details, existing=True)
@@ -258,11 +258,16 @@ class Session(models.Model):
             check(job.state=='in_flight' and job.dispatch_session_id==self
                   and attempt.request_identifier==self.request_key and attempt.request_hash==digest(job.exact_request)
                   and msg.get('newMessageSetID')==job.recovery and msg.get('messageSetStatusCode')=='0')
+            attempt._update(dict(set_status='0',status_class='set_ok',
+                                 transaction_status=status[0] if (status[0] or '').isdigit() else 'unknown'))
             if status in (('3140','Error'),('3120','Error')) and not len(rs):
                 attempt._finish('rejected',data)
                 job._update(dict(cleanup='review'))
             else:
-                check(status==('0','Info') and len(rs)==1)
+                if status!=('0','Info') or len(rs)!=1:
+                    attempt._update(dict(response_hash=digest(data)))
+                    self._fail('Uncertain transaction response')
+                    return -1
                 row = self._comparison(job,kind,rs[0],data)
                 job._bind(row.details)
                 if not job.payment_id and row.result=='verified':
@@ -296,6 +301,10 @@ class Session(models.Model):
                     (self.run_id.candidate_txn if kind=='Candidate' else job.binding_id.remote_txn_id)))
                 row = self._comparison(job,kind,rs[0] if len(rs) else None,data)
                 if kind=='Readback':
+                    job.connection_id._update({'last_payment_check' if job.payment_id else 'last_invoice_check':now()})
+                    if self.run_id.reconciliation_line_id:
+                        self.run_id.reconciliation_line_id._observe(row)
+                        return self._finish_step(data,None)
                     if job.payment_id:
                         if row.result != 'verified':
                             job._receipt_difference(row)
