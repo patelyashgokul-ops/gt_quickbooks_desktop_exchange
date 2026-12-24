@@ -1,12 +1,12 @@
 # QuickBooks Desktop Exchange
 
-Golok Technology · 20.0.5.0.0 · Odoo 20 Community · OPL-1 · USD 219
+Golok Technology · 20.0.1.0.0 · Odoo 20 Community · OPL-1 · USD 219
 
-See the [operations guide](OPERATIONS.md), [Phase 5 report](PHASE5.md), [test matrix](P5_TESTS.md), [customer payment guide](PAYMENTS.md) and [Phase 4 evidence](PHASE4.md).
+Review posted invoices and customer receipts, match payment allocations and investigate uncertain results. Start with [compatibility and troubleshooting](SUPPORT.md), then see [invoices](INVOICES.md), [payments](PAYMENTS.md) and [reconciliation and recovery](OPERATIONS.md).
 
-**Invoice and receipt preflight and simulated verification. Live writes are disabled.** See the [invoice guide](INVOICES.md) and [Phase 3 evidence](PHASE3.md). The target is US QuickBooks Desktop Enterprise 24.0 with USD and multicurrency disabled. Genuine interoperability has not been verified. Do not deploy against a customer file. See [Phase 2 evidence](PHASE2.md) and [protocol register](PROTOCOL.md).
+**Invoice and receipt preflight and simulated verification. Live writes are disabled.** The target is US QuickBooks Desktop Enterprise 24.0 with USD and multicurrency disabled. Genuine interoperability has not been verified. Do not deploy against a customer file. See the [protocol register](PROTOCOL.md).
 
-[Request a demo](mailto:patelyash.gokul@gmail.com?subject=Schedule%20Demo%20-%20QuickBooks%20Desktop%20Exchange) · [Acceptance register](ACCEPTANCE.md) · [Phase 1 evidence](PHASE1.md)
+[Request a demo](mailto:patelyash.gokul@gmail.com?subject=Schedule%20Demo%20-%20QuickBooks%20Desktop%20Exchange) · [Contact support](mailto:patelyash.gokul@gmail.com?subject=Support%20Request%20-%20QuickBooks%20Desktop%20Exchange)
 
 ## Installation and administration
 
@@ -15,7 +15,7 @@ See the [operations guide](OPERATIONS.md), [Phase 5 report](PHASE5.md), [test ma
 3. In QuickBooks Exchange → Configuration → Connections select the company, name the connection, assign a responsible user and set protective dates. The expected file is a hint. A filename, installation UUID or company name cannot prove file identity.
 4. A manager can rotate the password. Copy it from the one-time notification into a password manager and dismiss it. Rotation revokes all sessions. Use HTTPS, disable request and response body logging and never enter secrets in notes or evidence. Lost passwords require rotation. A new connection remains awaiting verification. There is no manual activation. Suspension and archival revoke tickets. A changed expected file suspends the connection. Archives are frozen.
 5. Mappings need discovered references, so fresh installations have none. Managers approve a draft with exactly one matching local record and one active reference for the same file. Use shared partners or products where permitted. Archive an approved mapping before replacement. A revision change invalidates unsent validation across that connection. This conservative policy can require revalidation of unaffected jobs.
-6. Viewers inspect the queue, attempts, batches and exceptions. Assigned operators can investigate and retry only confirmed unsent work. Managers record a resolution reason and evidence reference before resolving a case. Closing a case leaves job and binding history unchanged. Assignment uses the exception record itself, with no duplicate mail activities.
+6. Viewers inspect the queue, attempts, batches and exceptions. Assigned operators can investigate and retry only confirmed unsent work. Managers record a resolution reason and evidence reference before resolving a case. Closing a case leaves job and binding history unchanged. A valid assignment can create a review activity on the source document. Completing an activity leaves verification unchanged.
 
 ## Persistence and recovery
 
@@ -41,7 +41,7 @@ Completed attempts and acknowledged bindings are retained indefinitely. No appli
 
 Install the Odoo addon on the server even when that machine has no QuickBooks software. Managers can configure companies, generate credentials and download QWC files. Live discovery requires a Windows client connected to an authorized company. Work remains queued until a client connects.
 
-For a local demonstration without a Windows client, use only the disposable Odoo database instructions in [Phase 2 evidence](PHASE2.md). The Odoo tests run the SOAP client against the actual local HTTP route, demonstrate enrollment and mapping workflows and exercise 10,000 synthetic customers. Test data is isolated from business databases. No simulator, test-only HTTP bypass or sample company is enabled on a normal deployment.
+For a local demonstration without a Windows client, use the disposable database procedure below. The Odoo tests run the SOAP client against the actual local HTTP route, demonstrate enrollment and mapping workflows and exercise 10,000 synthetic customers. Test data is isolated from business databases. No simulator, test-only HTTP bypass or sample company is enabled on a normal deployment.
 
 ## Configure Windows discovery
 
@@ -65,7 +65,14 @@ See [invoice controls](INVOICES.md) and [recovery protocol](PROTOCOL.md). Receip
 
 ## Testing
 
-See [Phase 4 tests](PHASE4.md), [Phase 3 tests](PHASE3.md) and [earlier coverage](PHASE2.md). Use disposable databases exclusively.
+On an isolated test server use a new disposable database only. From the project root with the Odoo virtual environment active and the custom addons path configured, run in PowerShell
+
+~~~powershell
+$env:QBD_DISPOSABLE = 'gtqbd_p1_' + [guid]::NewGuid().ToString('N')
+python odoo-20.0/odoo-bin -c odoo-20.0/odoo.conf -d $env:QBD_DISPOSABLE -i gt_quickbooks_desktop_exchange --without-demo --max-cron-threads=0 --http-interface=127.0.0.1 --test-tags=/gt_quickbooks_desktop_exchange --stop-after-init
+~~~
+
+Use an unused port and a local Chrome installation. These tests create committed synthetic records. Keep this instance inaccessible to the public.
 
 Odoo discovers tests under tests/. The committed concurrency fixtures require a database starting ``gtqbd_p1_`` with QBD_DISPOSABLE set to its exact name. Each race uses two backend processes and synchronized worker threads. Synthetic posted invoices exist only in disposable tests. Test helpers simulate discovery and responses without contacting QuickBooks.
 
