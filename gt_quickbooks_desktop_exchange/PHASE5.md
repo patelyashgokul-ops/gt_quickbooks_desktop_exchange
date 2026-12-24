@@ -109,3 +109,12 @@ Intermediate failed runs are retained. Fixes included the financial-job domain, 
 
 The 100 posted, queued invoice dashboard and batch measurement was **27 SQL statements in 0.110 seconds**. The 10,000-record synthetic master refresh processed 84 pages in 15.41 seconds with peak 29 SQL statements per page. The earlier baseline took 34.65 seconds. These are single local samples without real connector latency. The synthetic distributor case checked four operations, USD 15,000 invoiced, USD 11,000 applied and USD 4,000 outstanding. Enrollment and discovery were exercised separately from its preconfigured mappings.
 
+
+## Independent evidence and outstanding scope
+
+**NOT RUN** — one genuine integrated Desktop scenario and its seven physical or client fault variants A–G. No authorized disposable company, installed Enterprise or official Web Connector was available. Zero live transactions or independent ledger inspections. The SDK status-only and replay success paths (P5-T15–16) were also deliberately unexecuted. The custom-export check P5-T95 is inapplicable. The synthetic versions of faults A–G are mapped separately.
+
+There is no verified edition, maintenance release, client build, negotiated version, company configuration, permission set, TxnID, stored SDK result, real recovery, cleanup or reconciliation result. Before publication, use an authorized disposable US Enterprise 24.0 USD file with multicurrency off and the official client. Record actual version and identity information, permission prompts, invoice originals and open amounts, receipt destination and exact allocations, interrupted sessions and single-ID cleanup. Independently inspect revenue, receivables, sales tax, deposits, inventory and COGS. Confirm zero duplicate invoices and receipts from the registers and audit trail after interruption and repeated submissions. Retain sanitized evidence before considering any change to the locks.
+
+[AC-01 through AC-45](ACCEPTANCE.md) records 36 locally verified, seven partial, AC-43 blocked and AC-45 reserved for the final phase. P5-01 through P5-08 have local regression, negative recovery, evidence, comparison, timing and change-detection coverage. P5-09 through P5-12 cover workbench, dashboard, controls and isolation within the documented scope. P5-13 covers install and retention. P5-14 and P5-15 require preserving these limits and carrying open findings forward. No publication approval follows from a local pass.
+
