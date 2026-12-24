@@ -676,3 +676,45 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
         self.assertEqual(run.line_ids.confirmed,0)
         self.assertFalse(j.attempt_ids)
 
+
+    def test_company_navigation_browser(self):
+        self.accountant(self.manager)
+        self.manager.write({'company_ids': [Command.link(self.b.id)]})
+        self.export()
+        self.pay()
+        self.conn.action_disable_invoices()
+        action = self.env.ref('gt_quickbooks_desktop_exchange.dashboard')
+        self.browser_js('/odoo/action-%s' % action.id, """
+            (async () => {
+                async function wait(selector, text='') {
+                    for (let i=0; i<150; i++) {
+                        const el = [...document.querySelectorAll(selector)].find(e =>
+                            e.getClientRects().length && e.textContent.includes(text));
+                        if (el) return el;
+                        await new Promise(resolve => setTimeout(resolve,100));
+                    }
+                    throw Error('Missing ' + selector + ' ' + text);
+                }
+                const select = await wait('.o_qbd_dashboard select','Isolated B');
+                const original = select.value;
+                const change = value => {
+                    select.value = value;
+                    select.dispatchEvent(new Event('change',{bubbles:true}));
+                };
+                change([...select.options].find(o => o.textContent.includes('Isolated B')).value);
+                await wait('.o_qbd_dashboard .alert','No connection');
+                if (document.querySelector('.qbd_cards')) throw Error('Unexpected foreign totals');
+                change(original);
+                await wait('.qbd_cards strong','1');
+                for (const [name,title] of [['invoice_menu','Invoice exchange history'],['payment_menu','Receipt history']]) {
+                    for (const item of ['exchange',name]) {
+                        (await wait('[data-menu-xmlid="gt_quickbooks_desktop_exchange.'+item+'"]')).click();
+                    }
+                    await wait('.o_breadcrumb', name==='invoice_menu' ? 'Customer Invoices' : 'Customer Payments');
+                    (await wait('tr.o_data_row td.o_data_cell')).click();
+                    (await wait('button[name="action_qbd_history"]')).click();
+                    await wait('.o_breadcrumb',title);
+                }
+                console.log('test successful');
+            })().catch(error => console.error(error.message));
+        """,login=self.manager.login, cookies={'cids': f'{self.a.id}-{self.b.id}'}, timeout=120)
