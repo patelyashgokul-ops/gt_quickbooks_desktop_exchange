@@ -239,7 +239,7 @@ class TestConcurrency(TransactionCase):
             self.assertEqual(job.case_ids.request_hash,digest(job.exact_request))
 
         def investigate(env):
-            case = env['gt.qbd.job'].browse(job_id).case_ids
+            case = env['gt.qbd.job'].with_context(allowed_company_ids=[co.id]).browse(job_id).case_ids
             case.action_search()
             return True
 

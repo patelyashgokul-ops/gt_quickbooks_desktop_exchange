@@ -378,3 +378,34 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
             })().catch(error => console.error(error.message));
         """,login=self.manager.login,timeout=120)
 
+
+    def test_dashboard_filters_browser(self):
+        self.accountant(self.manager)
+        self.export()
+        self.request(self.doc.qbd_jobs)
+        self.observe(self.remote(1080))
+        action = self.env.ref('gt_quickbooks_desktop_exchange.dashboard')
+        self.browser_js('/odoo/action-%s' % action.id, """
+            (async () => {
+                async function count(value) {
+                    for(let n=0;n<100;n++) {
+                        const el=document.querySelector('.qbd_cards button strong');
+                        if(el && el.textContent.trim() === value) return;
+                        await new Promise(resolve=>setTimeout(resolve,100));
+                    }
+                    throw Error('Missing count '+value);
+                }
+                await count('1');
+                const page=document.querySelector('.o_qbd_dashboard');
+                if(page.querySelectorAll('select').length!==2) throw Error('Missing selectors');
+                const start=page.querySelector('input[type=date]');
+                for(const [date,expected] of [['2099-01-01','0'],['','1']]) {
+                    start.value=date;
+                    start.dispatchEvent(new Event('change',{bubbles:true}));
+                    page.querySelector('fieldset button').click();
+                    await count(expected);
+                }
+                console.log('test successful');
+            })().catch(error => console.error(error.message));
+        """,login=self.manager.login,timeout=90)
+

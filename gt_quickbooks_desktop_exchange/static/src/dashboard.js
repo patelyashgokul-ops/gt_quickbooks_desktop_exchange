@@ -25,6 +25,10 @@ export class ExchangeDashboard extends Component {
         }
     }
 
+    changeDate(field, event) {
+        this.state[field] = event.target.value;
+    }
+
     open(card) {
         return this.action.doAction({
             type: "ir.actions.act_window", name: card.title, res_model: card.model,

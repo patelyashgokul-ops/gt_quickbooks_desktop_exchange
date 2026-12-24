@@ -407,4 +407,5 @@ class ExceptionRecord(models.Model):
         self._update(dict(active_key=False, state='resolved', resolved_at=fields.Datetime.now(), resolved_by=self.env.uid))
         if self.sudo().activity_id:
             self.sudo().activity_id.action_feedback()
+            self.sudo()._update(dict(activity_id=False))
         self.connection_id._event('Resolved '+self.exception_type, str(self.id), digest(self.evidence_reference))

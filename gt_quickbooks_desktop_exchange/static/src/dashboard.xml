@@ -15,8 +15,8 @@
             <option t-foreach="d.connections" t-as="c" t-key="c[0]" t-att-value="c[0]" t-att-selected="c[0] === d.connection" t-out="c[1]"/>
           </select>
         </label>
-        <label>From<input type="date" class="form-control" t-model="this.state.start"/></label>
-        <label>Through<input type="date" class="form-control" t-model="this.state.end"/></label>
+        <label>From<input type="date" class="form-control" t-att-value="this.state.start" t-on-change="ev => this.changeDate('start',ev)"/></label>
+        <label>Through<input type="date" class="form-control" t-att-value="this.state.end" t-on-change="ev => this.changeDate('end',ev)"/></label>
         <button class="btn btn-primary" t-on-click="() => this.load()">Apply and refresh</button>
       </fieldset>
       <p t-if="!d.connection" class="alert alert-info">No connection in this company. Ask a manager to configure Web Connector.</p>
