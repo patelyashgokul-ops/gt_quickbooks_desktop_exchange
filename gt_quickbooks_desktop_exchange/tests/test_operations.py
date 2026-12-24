@@ -422,6 +422,8 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
 
 
     def test_dashboard_filters_browser(self):
+        self.a.name = 'Sample US Distributor'
+        self.conn.name = 'US sales'
         self.accountant(self.manager)
         self.export()
         self.request(self.doc.qbd_jobs)
@@ -464,6 +466,8 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
 
 
     def test_setup_browser(self):
+        self.a.name = 'Sample US Distributor'
+        self.conn.name = 'US sales'
         self.accountant(self.manager)
         self.conn.action_disable_invoices()
         action = self.env.ref('gt_quickbooks_desktop_exchange.dashboard')
@@ -508,6 +512,8 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
         """ % self.conn.id, login=self.manager.login,timeout=120)
 
     def test_receipt_browser(self):
+        self.a.name = 'Sample US Distributor'
+        self.conn.name = 'US sales'
         from unittest.mock import patch
         from ..models import payments
         self.accountant(self.operator)

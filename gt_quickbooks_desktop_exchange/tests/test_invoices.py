@@ -439,7 +439,9 @@ class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
         self.conn._expire_financial()
         self.assertTrue(self.job.divergent)
         self.assertEqual(self.job.binding_id.remote_txn_id,'TX')
-        self.assertEqual(self.wizard().eligible,0)
+        preview = self.wizard()
+        self.assertEqual(preview.eligible, 0)
+        self.assertEqual(preview.results[0]['status'], 'requires_review')
 
 
     def test_review(self):
@@ -767,6 +769,8 @@ class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
         self.assertEqual(self.job.state,'blocked')
 
     def test_invoice_browser(self):
+        self.a.name = 'Sample US Distributor'
+        self.conn.name = 'US sales'
         from odoo import Command
         self.operator.write({'group_ids':[Command.link(self.env.ref('account.group_account_manager').id)]})
         self.browser_js('/odoo/account.move/%s' % self.doc.id, """
