@@ -771,6 +771,9 @@ class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
     def test_invoice_browser(self):
         self.a.name = 'Sample US Distributor'
         self.conn.name = 'US sales'
+        self.partner_a.name = 'Sample customer'
+        self.tax.tax_group_id.name = 'Sales tax'
+        self.tax.invoice_label = '8%'
         from odoo import Command
         self.operator.write({'group_ids':[Command.link(self.env.ref('account.group_account_manager').id)]})
         self.browser_js('/odoo/account.move/%s' % self.doc.id, """

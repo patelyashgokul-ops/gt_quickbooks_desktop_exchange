@@ -119,7 +119,7 @@ class Receipt(models.TransientModel):
             if job or p in bound:
                 status = 'already_exported' if p in bound else (
                     'uncertain' if job.state in ('in_flight','uncertain') else 'requires_review')
-                if job and job.sudo()._diverged():
+                if job and job.sudo()._diverged() and status != 'uncertain':
                     status = 'requires_review'
                 detail = job.state if job else 'bound'
                 code = status

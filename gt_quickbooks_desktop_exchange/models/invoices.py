@@ -169,7 +169,7 @@ class Preflight(models.TransientModel):
                 status = 'already_exported' if move in bound else (
                     'uncertain' if job.state in ('uncertain','in_flight') else 'requires_review')
                 reason = job.state if job else 'bound'
-                if job and job.sudo()._diverged():
+                if job and job.sudo()._diverged() and status != 'uncertain':
                     status = 'requires_review'
                     reason = 'Source invoice changed. Review the original operation before proceeding.'
             else:

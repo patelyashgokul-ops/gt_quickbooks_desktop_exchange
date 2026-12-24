@@ -211,6 +211,10 @@ class TestPayments(ReceiptSetup, ExchangeCase, HttpCase):
         self.env.invalidate_all()
         self.assertEqual(second.state,'blocked')
         self.assertFalse(second.attempt_ids)
+        p.move_id.line_ids.remove_move_reconcile()
+        self.assertEqual(self.local(p).results[0]['status'], 'uncertain')
+        self.assertTrue(j.divergent)
+        self.assertEqual(j.exact_request, query)
 
     def test_balance_and_cutover(self):
         self.export()
