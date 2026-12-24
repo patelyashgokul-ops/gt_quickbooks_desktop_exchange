@@ -273,3 +273,58 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
         self.assertEqual(len(jobs.binding_id),4)
         self.assertEqual(len(jobs.attempt_ids),4)
         self.assertEqual([c['count'] for c in self.conn.dashboard()['cards']],[2,2,0,0,0,0])
+
+    def test_volume(self):
+        # Bulk-create actual posted moves. Time only the report and dashboard reads.
+        moves = self.env['account.move'].create([dict(move_type='out_invoice',
+            partner_id=self.partner_a.id,invoice_date=self.doc.date,invoice_payment_term_id=False,
+            invoice_line_ids=[self._prepare_invoice_line(name='Fixture',product_id=self.product,
+                              quantity=1,price_unit=100,tax_ids=self.tax)]) for _ in range(100)])
+        moves.action_post()
+        batch = self.env['gt.qbd.batch'].browse(self.wizard(moves).action_queue()['res_id'])
+        self.env.invalidate_all()
+        before = self.cr.sql_log_count
+        start = time.monotonic()
+        result = self.conn.dashboard()
+        self.assertEqual(result['cards'][2]['count'],100)
+        self.assertEqual(batch.expected_total,10800)
+        self.assertEqual(batch.remaining_total,10800)
+        queries = self.cr.sql_log_count-before
+        _logger.info('P5 100 queued invoices, dashboard and batch %.3fs %d SQL', time.monotonic()-start,queries)
+        self.assertLess(queries,150)
+
+    def test_stale_and_mapping(self):
+        self.export()
+        j = self.doc.qbd_jobs
+        run = self.request(j)
+        self.pay()
+        self.observe(self.remote(1080))
+        self.assertEqual(run.line_ids.status,'stale')
+        self.assertFalse(j._payment_identity())
+        self.maps['item'].action_archive()
+        doc = self.make()
+        self.assertEqual(self.wizard(doc).eligible,0)
+        issue = self.env['gt.qbd.exception'].search([('source_move_id','=',doc.id)])
+        self.assertEqual(issue.exception_type,'missing_mapping')
+        with self.assertRaises(ValidationError):
+            issue.write(dict(responsible_user_id=self.other.id))
+
+    def test_changed_receipt(self):
+        self.export()
+        p = self.pay()
+        j,query = self.dispatch(p,self.remote(1080))
+        body = self.acknowledge(j,query)
+        self.receive(response(self.send(),body))
+        self.receive(response(self.send(),self.remote(680)))
+        self.cleanup(j)
+        run = self.request(j)
+        self.observe(body.replace('<TxnID>TX','<TxnID>OTHER'))
+        line = run.line_ids
+        self.assertEqual(line.status,'payment_allocation_difference')
+        self.assertEqual(line.amount_delta,0)
+        self.assertEqual(line.allocation_gross,800)
+        self.assertEqual(j.verification,'mismatch')
+        self.assertEqual(j.batch_id.verified_allocated,0)
+        self.assertEqual(j.remote_txn,'P'+str(j.id))
+        self.assertEqual(len(j.attempt_ids),1)
+
