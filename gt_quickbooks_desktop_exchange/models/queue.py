@@ -95,7 +95,7 @@ class Batch(models.Model):
             counts = Counter(job.state for job in row.job_ids)
             row.total_count = sum(counts.values())
             exceptions = row.job_ids.filtered(lambda job:job.financial and (
-                job.divergent or (job.payment_id and any(i.state != 'resolved' for i in job.issue_ids))
+                job.divergent or any(i.state != 'resolved' for i in job.issue_ids)
                 or job.verification in ('mismatch','unavailable','remote_missing','requires_review')))
             row.completed_count = counts['verified'] - len(exceptions.filtered(lambda job:job.state=='verified'))
             row.blocked_count = counts['blocked']
@@ -107,7 +107,7 @@ class Batch(models.Model):
                 row.state = 'draft'
             elif counts['cancelled'] == row.total_count:
                 row.state = 'cancelled'
-            elif row.completed_count == row.total_count and row.document_type == 'customer_payment' and row.excluded_count:
+            elif row.completed_count == row.total_count and row.excluded_count:
                 row.state = 'completed_with_exceptions'
             elif row.completed_count == row.total_count:
                 row.state = 'completed'

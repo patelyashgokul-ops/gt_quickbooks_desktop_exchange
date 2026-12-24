@@ -68,6 +68,8 @@ class Job(models.Model):
                 'Select 1–200 financial jobs for one connection.')
         c._lock()
         require(c.enabled and c.company_id.currency_id.name=='USD', 'Reverify the USD company first.')
+        require(not self.env['gt.qbd.reconciliation.line'].sudo().search_count([
+            ('job_id','in',self.ids),('status','in',list(WAIT))]), 'A read is already pending for this selection.')
         self.move_id.check_access('read')
         self.payment_id.check_access('read')
         scope = dict(company_id=c.company_id.id, connection_id=c.id)
@@ -156,7 +158,12 @@ class Run(models.Model):
         for run in self:
             lines = run.line_ids
             good = lines.filtered(lambda l:l.status in GOOD)
+            missing = lines.filtered(lambda l:l.status=='remote_missing')
+            mismatched = lines.filtered(lambda l:l.status in (
+                'amount_difference','tax_difference','payment_allocation_difference',
+                'balance_difference','external_record_changed','source_document_changed'))
             report = [f'{len(lines)} selected · {len(good)} matched · {len(lines-good)} unresolved or pending',
+                      f'{len(mismatched)} mismatched · {len(missing)} missing',
                       f'{len(lines.filtered("remote_at"))} observed · {len(lines.filtered(lambda l:l.status=="insufficient_evidence"))} insufficient']
             for kind in ('customer_invoice','customer_payment'):
                 group = lines.filtered(lambda l:l.job_id.document_type==kind)
@@ -183,6 +190,7 @@ class Line(models.Model):
     _order = 'id desc'
     _rec_name = 'job_id'
     _one = models.Constraint('UNIQUE(run_id,job_id)')
+    _active_read = models.UniqueIndex("(job_id) WHERE status IN ('queued','reading')")
 
     run_id = fields.Many2one('gt.qbd.reconciliation.run',required=True,check_company=True,index=True,ondelete='restrict')
     job_id = fields.Many2one('gt.qbd.job',required=True,check_company=True,index=True,ondelete='restrict')
@@ -222,6 +230,9 @@ class Line(models.Model):
         if self.status == 'reading':
             self._update(dict(status='queued' if self.attempts < 3 else 'interrupted',
                               retry_at=now()+timedelta(minutes=5**self.attempts)))
+            self.connection_id._event('Reconciliation read interrupted',self.job_id.job_uuid)
+            if self.attempts >= 3:
+                self.job_id._issue('insufficient_evidence')
             self.run_id._complete()
 
     def _balance(self, data, vals):
@@ -259,6 +270,7 @@ class Line(models.Model):
                     amount_delta=float(data.get('originalDelta',0)),
                     allocation_gross=float(sum(abs(decimal(v)) for v in data.get('deltas',{}).values())))
         differences = data.get('differences',[])
+        changed = j._diverged()
         if row.result=='remote_missing':
             status = 'remote_missing'
         elif row.result=='unavailable':
@@ -271,7 +283,7 @@ class Line(models.Model):
             status = 'payment_allocation_difference'
         elif row.result!='verified':
             status = 'external_record_changed'
-        elif j._diverged():
+        elif changed:
             status = 'source_document_changed'
         elif j.move_id and self.initial_residual != vals['local_residual']:
             status = 'stale'

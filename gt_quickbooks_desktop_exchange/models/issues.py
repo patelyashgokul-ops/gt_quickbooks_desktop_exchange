@@ -110,6 +110,8 @@ class Issue(models.Model):
                                                      ('last_clean_run','<=',c.hold_since)])
                     and not self.sudo().search_count([('connection_id','=',c.id),('job_id','!=',False),
                                                      ('state','!=','resolved')]), 'Resolve issues and reconcile all bindings.')
+            require(not self.env['gt.qbd.mapping'].sudo().search_count([
+                ('connection_id','=',c.id),('state','=','invalid')]), 'Review invalid mappings first.')
             c._update(dict(hold_reason=False))
             c._event('Manager confirmed restore and recovery readiness')
         elif k == 'company_file_mismatch':

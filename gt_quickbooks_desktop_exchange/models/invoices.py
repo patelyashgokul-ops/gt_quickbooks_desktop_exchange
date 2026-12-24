@@ -360,7 +360,7 @@ class Batch(models.Model):
             jobs = batch.job_ids.filtered('financial')
             accepted = jobs.filtered('binding_id')
             verified = accepted.filtered(lambda j: j.state == j.verification == 'verified' and not j.divergent
-                and (not j.payment_id or not any(i.state != 'resolved' for i in j.issue_ids)))
+                and not any(i.state != 'resolved' for i in j.issue_ids))
             batch.queued_count = len(jobs.filtered(lambda j:j.state=='queued'))
             batch.sent_count = len(jobs.filtered('dispatched_at'))
             batch.accepted_count = len(accepted)

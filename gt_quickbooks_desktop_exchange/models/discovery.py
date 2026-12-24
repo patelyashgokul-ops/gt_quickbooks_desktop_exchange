@@ -92,11 +92,14 @@ class Connection(models.Model):
                                'Verified cutoff' if c.detected_closing_date else 'Confirmed no closing date')
             c.health = ('Suspended - '+c.last_error if c.state == 'suspended' and c.last_error else
                         c.state if not c.active or c.state == 'suspended' else
+                        'Financial hold - '+c.hold_reason if c.hold_reason else
+                        'Not configured' if c.state == 'draft' else
                         'Waiting for Web Connector' if c.run_id.state == 'queued' else
                         'Active session' if c.run_id.state == 'running' and c._live() else
                         'Interrupted' if c.run_id.state == 'running' else
                         c.last_error or ('Awaiting confirmation' if c.pending_review else
-                        'Never verified' if not c.last_verified_at else
+                        'Never authenticated' if not c.last_auth and not c.last_verified_at else
+                        'Awaiting enrollment' if not c.last_verified_at else
                         'Stale' if not c._fresh(c.last_verified_at) else 'Recently verified'))
 
     def _boundary(self):
