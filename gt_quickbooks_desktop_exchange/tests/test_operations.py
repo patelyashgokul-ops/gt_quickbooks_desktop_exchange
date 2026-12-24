@@ -489,3 +489,62 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
         self.assertEqual(j.attempt_count,1)
         self.assertEqual(self.env['gt.qbd.binding'].search_count([('move_id','=',self.doc.id)]),1)
 
+
+    def test_native_export_and_request(self):
+        self.export()
+        self.accountant(self.operator)
+        for user in (self.other,self.operator,self.viewer):
+            user.write(dict(group_ids=[Command.link(self.env.ref('base.group_allow_export').id)]))
+        request = self.as_user(self.env['gt.qbd.reconcile'],self.operator).create(dict(
+            connection_id=self.conn.id,date_from=self.doc.date,date_to=self.doc.date))
+        run = self.env['gt.qbd.reconciliation.run'].browse(request.action_start()['res_id'])
+        self.observe(self.remote(1080))
+        self.assertEqual(run.state,'completed')
+        for records, columns in [(run.line_ids,['observed','expected']), (run,['state']),
+                                 (self.doc.qbd_jobs,['expected']), (self.doc.qbd_jobs.batch_id,['verified_total'])]:
+            self.assertTrue(self.as_user(records,self.operator).export_data(columns)['datas'])
+            for user in (self.other,self.viewer):
+                with self.assertRaises(AccessError):
+                    self.as_user(records,user).export_data(columns)
+        with self.assertRaises(AccessError):
+            self.as_user(self.doc.qbd_jobs,self.operator).export_data(['exact_request'])
+
+    def test_uncertain_payment_baseline(self):
+        self.export()
+        j, _query = self.dispatch(self.pay(),self.remote(1080))
+        self.call('closeConnection')
+        self.env.invalidate_all()
+        run = self.request(self.doc.qbd_jobs | j)
+        self.observe(self.remote(680))
+        invoice = run.line_ids.filtered('move_id')
+        receipt = run.line_ids.filtered('payment_id')
+        self.assertEqual(invoice.status,'insufficient_evidence')
+        self.assertFalse(invoice.balance_known)
+        self.assertEqual(invoice.confirmed,0)
+        self.assertEqual(receipt.status,'uncertain_financial_outcome')
+        self.assertFalse(receipt.amount_known)
+        self.assertEqual(j.state,'uncertain')
+        self.assertEqual(len(j.attempt_ids),1)
+        self.assertEqual(run.state,'completed_with_exceptions')
+
+    def test_cutover_read(self):
+        self.wizard().action_queue()
+        self.connect()
+        body = self.remote(700)
+        self.receive(response(self.send(),body))
+        self.env.invalidate_all()
+        j = self.doc.qbd_jobs
+        j.evidence_ids.action_check()
+        self.connect()
+        self.receive(response(self.send(),body))
+        self.env.invalidate_all()
+        j.evidence_ids.filtered(lambda r:r.stage=='Candidate')._decide('Confirmed in legacy register',link=True)
+        self.assertFalse(j.dispatched_at)
+        run = self.request(j)
+        self.observe(body)
+        self.assertEqual(run.line_ids.status,'insufficient_evidence')
+        self.assertEqual(run.line_ids.observed_balance,700)
+        self.assertFalse(run.line_ids.balance_known)
+        self.assertEqual(run.line_ids.confirmed,0)
+        self.assertFalse(j.attempt_ids)
+
