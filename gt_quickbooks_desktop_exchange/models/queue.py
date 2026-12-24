@@ -386,6 +386,10 @@ class ExceptionRecord(models.Model):
         self._lock()
         if self.state == 'resolved' or vals.keys() - {'resolution_reason', 'evidence_reference', 'responsible_user_id'}:
             raise AccessError('Only open investigation details can be edited.')
+        if 'responsible_user_id' in vals:
+            owner = self.env['res.users'].sudo().browse(vals['responsible_user_id']).exists()
+            require(owner and owner.active and self.company_id in owner.company_ids,
+                    'Select an active assignee in this company.')
         result = self._update(vals)
         if 'responsible_user_id' in vals:
             self.sudo()._activity(strict=True)

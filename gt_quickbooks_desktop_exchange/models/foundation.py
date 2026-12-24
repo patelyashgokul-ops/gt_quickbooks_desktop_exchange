@@ -240,32 +240,31 @@ class Scoped(models.AbstractModel):
         domain = super()._access_domain(operation)
         if self.env.su or operation != 'read':
             return domain
-        # Payment evidence follows the underlying accounting permissions.
-        if self._name in ('gt.qbd.job','gt.qbd.binding'):
-            path = 'payment_id'
-        elif self._name in ('gt.qbd.recovery.case','gt.qbd.reconciliation.line','gt.qbd.readback','gt.qbd.allocation','gt.qbd.attempt','gt.qbd.exception'):
-            path = 'job_id.payment_id'
-        elif self._name == 'gt.qbd.batch':
-            allowed = self.env['account.payment']._access_domain('read')
-            moves = self.env['account.move']._access_domain('read')
-            domain &= Domain('job_ids','not any!', Domain('financial','=',True) & Domain('move_id','!=',False) & Domain('move_id','not any!', moves))
-            return domain & (Domain('document_type','!=','customer_payment') |
-                Domain('job_ids','not any!', Domain('payment_id','not any!', allowed)))
-        else:
+        # A missing job is valid for connection or preflight issues. Apply
+        # source permissions explicitly even for related records and exports.
+        if self._name not in ('gt.qbd.job','gt.qbd.binding','gt.qbd.exception','gt.qbd.batch',
+                              'gt.qbd.recovery.case','gt.qbd.reconciliation.line','gt.qbd.readback',
+                              'gt.qbd.allocation','gt.qbd.attempt'):
             return domain
-        allowed = self.env['account.payment']._access_domain('read')
-        prefix = path[:-len('payment_id')]
         moves = self.env['account.move']._access_domain('read')
+        payments = self.env['account.payment']._access_domain('read')
+        if self._name in ('gt.qbd.job','gt.qbd.binding'):
+            invoice = Domain('move_id','=',False) | Domain('move_id','any!',moves)
+            if self._name == 'gt.qbd.job':
+                invoice |= Domain('financial','!=',True)
+            return domain & invoice & (Domain('payment_id','=',False) | Domain('payment_id','any!',payments))
+        if self._name == 'gt.qbd.batch':
+            jobs = self.env['gt.qbd.job']._access_domain('read')
+            return domain & Domain('job_ids','not any!',~jobs)
+        if self._name in ('gt.qbd.recovery.case','gt.qbd.reconciliation.line','gt.qbd.readback',
+                          'gt.qbd.allocation','gt.qbd.attempt','gt.qbd.exception'):
+            jobs = self.env['gt.qbd.job']._access_domain('read')
+            domain &= Domain('job_id','=',False) | Domain('job_id','any!',jobs)
         if self._name == 'gt.qbd.exception':
-            for source, policy in [('source_move_id',moves),('source_payment_id',allowed)]:
+            for source, policy in [('source_move_id',moves),('source_payment_id',payments)]:
                 domain &= Domain(source,'=',False) | Domain(source,'any!',policy)
-        invoice = Domain(prefix+'move_id','=',False) | Domain(prefix+'move_id','any!',moves)
-        if self._name != 'gt.qbd.binding':
-            invoice |= Domain(prefix+'financial','!=',True)
-        domain &= invoice
-        domain &= Domain(path,'=',False) | Domain(path,'any!',allowed)
         if self._name == 'gt.qbd.allocation':
-            domain &= Domain('invoice_job_id.move_id','any',self.env['account.move']._access_domain('read'))
+            domain &= Domain('invoice_job_id','any!',jobs)
         return domain
 
     @api.constrains('company_id', 'connection_id')

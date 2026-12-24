@@ -170,6 +170,8 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
         self.assertEqual(len(issue),1)
         self.assertEqual(issue.occurrences,2)
         self.assertEqual(issue.exception_type,'closed_period')
+        self.assertTrue(self.as_user(issue,self.manager).has_access('read'))
+        self.assertTrue(self.as_user(self.doc,self.manager).has_access('read'))
         self.assertTrue(issue.activity_id)
         self.assertEqual(len(self.doc.activity_ids),1)
         with self.assertRaises(AccessError):
