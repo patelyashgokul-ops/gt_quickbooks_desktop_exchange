@@ -362,6 +362,8 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
         issue = self.env['gt.qbd.exception'].search([('source_move_id','=',blocked.id)])
         issue.write(dict(resolution_reason='Checked cutoff', evidence_reference='Review 11'))
         self.conn.write(dict(configured_closing_date=False))
+        self.env.flush_all()
+        self.conn._check_date(blocked.date)
         action = self.env.ref('gt_quickbooks_desktop_exchange.dashboard')
         self.browser_js('/odoo/action-%s' % action.id, """
             (async () => {
