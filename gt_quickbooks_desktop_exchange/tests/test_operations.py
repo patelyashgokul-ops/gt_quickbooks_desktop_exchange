@@ -238,6 +238,9 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
 
     def test_dashboard_browser(self):
         self.accountant(self.operator)
+        draft = self.make(post=False)
+        draft.name = 'LONGREF' + 'X' * 140
+        self.env['gt.qbd.exception']._raise_issue(self.conn, 'unsupported_document', source=draft)
         action = self.env.ref('gt_quickbooks_desktop_exchange.dashboard')
         self.browser_js('/odoo/action-%s' % action.id, """
             (async () => {
@@ -251,6 +254,7 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
                 };
                 const page = await wait('.o_qbd_dashboard');
                 if (page.querySelectorAll('.qbd_cards button').length !== 6) throw Error('KPI count');
+                if (!page.textContent.includes('LONGREF'+'X'.repeat(140))) throw Error('reference');
                 page.style.width = '360px';
                 if (page.scrollWidth > page.clientWidth + 2) throw Error('overflow');
                 page.querySelector('.qbd_cards button').click();
@@ -355,6 +359,10 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
         job, _query = self.dispatch(self.pay(),self.remote(1080))
         self.call('closeConnection')
         self.env.invalidate_all()
+        self.assertEqual(job.state,'uncertain')
+        # Re-establish current remote preferences after the interrupted dispatch.
+        self.request(self.doc.qbd_jobs | job)
+        self.observe(self.remote(680))
         self.assertEqual(job.state,'uncertain')
         self.conn.write(dict(configured_closing_date=self.doc.date))
         blocked = self.make()
