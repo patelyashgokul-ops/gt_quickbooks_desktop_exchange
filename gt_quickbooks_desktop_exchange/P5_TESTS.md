@@ -33,7 +33,7 @@ Each row covers the indicated P5-T numbers, inclusive. Names refer to Odoo metho
 | 91–94 | test_distributor, test_opposite_and_permissions, test_batch_and_access, test_volume and test_operator_scope cover financial control totals, batch and report access. |
 | 95 | Not applicable. Only native Odoo exports. |
 | 96–98 | test_restore_and_diagnostics checks output exclusions. Code inspection confirms a local notification without transmission. |
-| 99–100 | test_dashboard_browser constrains the component to 360px and checks overflow and navigation. test_dashboard_filters_browser checks counts against actual stored records. |
+| 99–100 | test_dashboard_browser checks a 147-character reference at 360px and KPI navigation. test_dashboard_filters_browser switches connections and dates. test_workbench_browser submits resolution and checks result rows and allocation details. |
 | 101–105 | test_status_policy, test_replay_prohibited, test_opposite_and_permissions, test_company_scope and test_dashboard. test_native_export_and_request exercises the date wizard and export_data for lines, runs, jobs and batches. It checks financial access and refuses exact XML. Browser file download untested. |
 | 106–109 | test_restricted_snapshot, test_security, test_34_protection, test_ordinary_creation and test_status_policy. |
 | 110–113 | test_retry, test_expired, test_abandoned_claim, restart check, test_invoice_send_race, test_payment_send_race and test_lost_overlap. |
