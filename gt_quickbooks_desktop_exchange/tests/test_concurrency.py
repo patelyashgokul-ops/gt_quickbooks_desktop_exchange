@@ -235,7 +235,22 @@ class TestConcurrency(TransactionCase):
             self.assertEqual(job.attempt_ids.request_hash,digest(job.exact_request))
             job.connection_id._callback('closeConnection',dict(ticket=ticket),'race')
             self.assertEqual(job.state,'uncertain')
+            self.assertEqual(len(job.case_ids),1)
+            self.assertEqual(job.case_ids.request_hash,digest(job.exact_request))
 
+        def investigate(env):
+            case = env['gt.qbd.job'].browse(job_id).case_ids
+            case.action_search()
+            return True
+
+        self.race(investigate)
+        with self.registry.cursor() as cr:
+            env = api.Environment(cr,SUPERUSER_ID,{'allowed_company_ids':[co.id]})
+            j = env['gt.qbd.job'].browse(job_id)
+            self.assertEqual(j.connection_id.run_id.purpose,'Search')
+            self.assertEqual(j.state,'uncertain')
+            self.assertEqual(len(j.attempt_ids),1)
+            self.assertEqual(j.case_ids.investigation_count,1)
 
     def test_protocol_race(self):
         from .test_protocol import CAPS, HOST, PREFS, company, response, row

@@ -74,6 +74,15 @@ class Connection(models.Model):
             job._diverged()
         if jobs:
             jobs._update(dict(checked_at=now()))
+        for job in self.env['gt.qbd.job'].sudo().search([('financial','=',True),('state','=','in_flight')],
+                                                       order='dispatched_at,id', limit=100):
+            c = job.connection_id
+            c._lock()
+            job._lock()
+            if job.state == 'in_flight' and (c.run_id.invoice_job_id != job or
+                    c.run_id.state != 'running' or not c._live()):
+                job._interrupted()
+                c._event('Abandoned financial dispatch',job.job_uuid)
         for job in self.env['gt.qbd.job'].sudo().search([('financial','=',True),('state','=','uncertain'),
                 ('case_ids','=',False)], limit=100):
             job._open_case()

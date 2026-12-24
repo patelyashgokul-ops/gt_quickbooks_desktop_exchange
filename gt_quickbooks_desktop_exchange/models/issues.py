@@ -135,7 +135,8 @@ class Issue(models.Model):
                     all(e.decision == 'unrelated' for e in j.evidence_ids if e.txn)),
                     'Establish the remote identity or exclude every candidate.')
             elif k in DIFFERENCES or j.divergent or j.dispatched_at:
-                require(j.last_clean_run and j.last_clean_run >= self.last_detected and not j._diverged(),
+                require(j.last_result_id.status in ('verified','synchronization_delay') and
+                        j.last_clean_run and j.last_clean_run >= self.last_detected and not j._diverged(),
                         'A new matching reconciliation is required.')
             else:
                 doc = self.job_id.move_id or self.job_id.payment_id

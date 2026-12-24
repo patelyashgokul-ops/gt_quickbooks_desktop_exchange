@@ -68,7 +68,7 @@ class Readback(models.Model):
                 require(self.details.get('ExternalGUID') and guid(self.details['ExternalGUID']) == guid(job.job_uuid),
                         'Lost acknowledgement requires the original external identity.')
             job._bind(self.details, existing=True)
-            if job.payment_id:
+            if job.payment_id or job.dispatched_at:
                 job._update(dict(verification='pending', cleanup='pending' if job.dispatched_at else False))
             else:
                 job._record_result(self)
@@ -82,7 +82,13 @@ class Invoice(models.Model):
     def _interrupted(self):
         self._lock()
         if self.state == 'in_flight':
-            self.attempt_ids.filtered(lambda a:a.result=='started')._finish('uncertain')
+            started = self.attempt_ids.filtered(lambda a:a.result=='started')
+            if started:
+                started._finish('uncertain')
+            else:
+                self._transition('uncertain')
+                self._issue('uncertain_payment' if self.payment_id else 'uncertain_transaction')
+                self._open_case()
             self._update(dict(cleanup='review'))
         elif self.state == 'queued':
             self._transition('blocked')
