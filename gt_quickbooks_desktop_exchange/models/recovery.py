@@ -177,7 +177,7 @@ class Connection(models.Model):
             limits='QBWC 2.x target only. Live writes, SDK status checks and replay disabled.')
         return dict(type='ir.actions.client', tag='display_notification', params=dict(
             title='Review before sharing · authorized records only', sticky=True, type='info',
-            message=json.dumps(summary, default=str, sort_keys=True)))
+            className='o_qbd_diagnostics', message=json.dumps(summary, default=str, sort_keys=True)))
 
 
 class Note(models.TransientModel):

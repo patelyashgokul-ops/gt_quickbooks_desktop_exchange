@@ -360,6 +360,8 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
 
 
     def test_workbench_browser(self):
+        self.a.name = 'Sample US Distributor'
+        self.conn.name = 'US sales'
         self.accountant(self.manager)
         self.export()
         self.request(self.doc.qbd_jobs)
@@ -398,6 +400,8 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
                     }
                 };
                 await wait('.o_qbd_dashboard');
+                await menu('issues','menu_action_33');
+                await wait('td[name="exception_type"]');
                 await menu('issues','recovery_cases_menu');
                 await click('tr.o_data_row td[name="dispatched_at"]');
                 await wait('button[name="action_open_note"]');
@@ -409,6 +413,12 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
                 await click('tr.o_data_row td[name="started_at"]');
                 await wait('.o_field_widget[name="controls"]');
                 await wait('.o_field_widget[name="line_ids"] tr.o_data_row');
+                await menu('reports','reconciliation_results_menu');
+                await wait('td[name="balance_known"]');
+                await menu('reports','exchange_summary_menu');
+                await wait('td[name="payment_id"]');
+                await menu('exchange','menu_action_31');
+                await wait('td[name="remaining_total"]');
                 await menu('reports','batch_report_menu');
                 await wait('td[name="remaining_total"]');
                 await menu('exchange','menu_action_29');
@@ -498,7 +508,10 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
                     !(await r.text()).includes('<QBWCXML>')) throw Error('QWC download');
                 (await wait('.modal footer button','Close')).click();
                 (await wait('button[name="action_diagnostics"]')).click();
-                await wait('.o_notification','Review before sharing');
+                const notice = await wait('.o_qbd_diagnostics .o_notification_content','Review before sharing');
+                if (getComputedStyle(notice).display !== 'block' || !notice.textContent.includes('recent_codes'))
+                    throw Error('Incomplete support diagnostics');
+                (await wait('.o_qbd_diagnostics .o_notification_close')).click();
                 await menu('reports','audit_history_menu');
                 await wait('td[name="correlation"]');
                 await menu('config','references_menu');
@@ -514,6 +527,7 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
     def test_receipt_browser(self):
         self.a.name = 'Sample US Distributor'
         self.conn.name = 'US sales'
+        self.partner_a.name = 'Sample customer'
         from unittest.mock import patch
         from ..models import payments
         self.accountant(self.operator)

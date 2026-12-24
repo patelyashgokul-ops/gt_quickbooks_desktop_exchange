@@ -12,3 +12,13 @@
     label, select { max-width: 100%; }
     button:hover, button:focus-visible { box-shadow: inset 0 0 0 2px #2576af; }
 }
+
+// Odoo normally clamps notifications to two lines. Keep the full local
+// diagnostic summary selectable, including on narrow screens.
+.o_qbd_diagnostics .o_notification_content {
+    display: block;
+    max-height: 55vh;
+    overflow-y: auto;
+    user-select: text;
+    -webkit-line-clamp: unset;
+}
