@@ -1,0 +1,275 @@
+"""Real Odoo accounting and HTTP sessions with synthetic US qbXML."""
+import logging
+import time
+from datetime import timedelta
+
+from odoo import Command
+from odoo.exceptions import AccessError, ValidationError
+from odoo.tests import HttpCase, tagged
+
+from .common import ExchangeCase
+from .test_payments import ReceiptSetup
+from .test_protocol import response
+from ..models.discovery import now
+from ..models.reconciliation import balance
+from ..models.recovery import classify
+
+_logger = logging.getLogger(__name__)
+
+
+@tagged('post_install','-at_install')
+class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
+    def accountant(self, user):
+        user.write({'group_ids':[Command.link(self.env.ref('account.group_account_manager').id)]})
+
+    def request(self, jobs):
+        return self.env['gt.qbd.reconciliation.run'].browse(jobs.action_reconcile()['res_id'])
+
+    def observe(self, body):
+        self.connect()
+        query = self.send()
+        self.assertIn('QueryRq',query)
+        self.assertIn('<TxnID>',query)
+        self.assertNotIn('AddRq',query)
+        self.assertEqual(self.receive(response(query,body,code='0' if body else '1')),100)
+        self.call('closeConnection')
+        self.env.invalidate_all()
+
+    def test_balance_policy(self):
+        self.assertEqual(balance(10000,6000,2000,2000,4000),('synchronization_delay',4000,0,2000))
+        self.assertEqual(balance(10000,6000,2000,2000,3500),('balance_difference',4000,-500,2000))
+        self.assertEqual(balance(10000,6000,0,2000,4000)[0],'insufficient_evidence')
+        self.assertEqual(balance(10000,10000,0,0,0),('verified',0,0,0))
+
+    def test_status_policy(self):
+        self.assertEqual([classify(x) for x in ('0','600','9001','9002','9004','9005','777')],
+            ['set_ok','unknown','checksum_conflict','response_missing','invalid_identifier','storage_failure','unknown'])
+        self.assertEqual(classify('600',True),'cleanup_missing')
+        self.export()
+        job, query = self.dispatch(self.pay(),self.remote(1080))
+        self.assertEqual(self.receive(f'<QBXML><QBXMLMsgsRs newMessageSetID="{job.recovery}" messageSetStatusCode="9005"/></QBXML>'),-1)
+        self.env.invalidate_all()
+        self.assertEqual(job.state,'uncertain')
+        self.assertEqual(job.case_ids.status_class,'storage_failure')
+        self.assertEqual(self.conn.hold_reason,'storage_failure')
+        self.assertFalse(self.conn._authorized_invoice())
+        self.assertEqual(job.exact_request,query)
+        self.assertFalse(job.binding_id)
+        self.conn.action_rotate()
+        self.assertEqual(job._open_case(),job.case_ids)
+        self.assertEqual(len(job.case_ids),1)
+        self.assertEqual(job.case_ids.recovery,job.recovery)
+        self.assertEqual(job.case_ids.request_hash,job.attempt_ids.request_hash)
+        self.assertEqual(job.issue_ids.urgency,'critical')
+        with self.assertRaises(ValidationError):
+            job.action_retry()
+        for user in (self.other,self.operator,self.viewer):
+            with self.assertRaises(AccessError):
+                self.as_user(job.case_ids,user).action_search()
+        self.accountant(self.manager)
+        case = self.as_user(job.case_ids,self.manager)
+        case.action_note('Independent review pending')
+        self.assertIn('review pending',case.notes)
+        with self.assertRaises(AccessError):
+            case.with_context(default_state='resolved').write({'state':'resolved'})
+        with self.assertRaises(AccessError):
+            case.unlink()
+        job.issue_ids.write(dict(resolution_reason='Review',evidence_reference='1'))
+        with self.assertRaises(ValidationError):
+            job.issue_ids.action_resolve()
+        d = self.conn.dashboard(start='2099-01-01')
+        self.assertEqual(d['cards'][3]['count'],1)
+
+    def test_reconciliation_changes(self):
+        self.export()
+        j = self.doc.qbd_jobs
+        count = self.env['account.move'].search_count([])
+        run = self.request(j)
+        self.assertEqual(run.state,'waiting')
+        self.assertIn('withheld',run.controls)
+        self.observe(self.remote(1080).replace('>1</EditSequence>','>2</EditSequence>'))
+        self.assertEqual(run.state,'completed')
+        self.assertEqual(run.line_ids.status,'verified')
+        bad = self.request(j)
+        self.observe(self.remote(980))
+        self.assertEqual(bad.state,'completed_with_exceptions')
+        self.assertEqual(bad.line_ids.status,'balance_difference')
+        self.assertEqual(bad.line_ids.balance_delta,-100)
+        self.assertEqual(bad.line_ids.gross,100)
+        self.assertEqual(run.line_ids.observed_balance,1080)
+        self.assertEqual(j.remote_txn,run.line_ids.remote_txn)
+        issue = bad.line_ids.exception_id
+        issue.write(dict(resolution_reason='Reviewed',evidence_reference='Ledger 43'))
+        with self.assertRaises(ValidationError):
+            issue.action_resolve()
+        self.assertFalse(j._payment_identity())
+        self.request(j)
+        self.observe(self.remote(1080))
+        issue.action_resolve()
+        self.assertTrue(j._payment_identity())
+        missing = self.request(j)
+        self.observe('')
+        self.assertEqual(missing.line_ids.status,'remote_missing')
+        self.assertFalse(missing.line_ids.amount_known)
+        self.assertEqual(j.state,'acknowledged')
+        self.assertEqual(j.attempt_count,1)
+        self.assertEqual(self.env['account.move'].search_count([]),count)
+
+    def test_opposite_and_permissions(self):
+        second = self.make()
+        for doc in (self.doc,second):
+            self.export(doc)
+        jobs = (self.doc|second).qbd_jobs
+        run = self.request(jobs)
+        self.observe(self.remote(1180))
+        self.assertFalse(run.completed_at)
+        self.observe(self.remote(980,second))
+        self.assertIn('net 0.00 · gross 200.00',run.controls)
+        for record in (run,run.line_ids, jobs):
+            with self.assertRaises(AccessError):
+                self.as_user(record,self.other).read(['company_id'])
+            with self.assertRaises(AccessError):
+                self.as_user(record,self.viewer).read(['company_id'])
+        self.accountant(self.viewer)
+        self.assertIn('200.00',self.as_user(run,self.viewer).controls)
+        with self.assertRaises(AccessError):
+            self.as_user(jobs,self.viewer).action_reconcile()
+        with self.assertRaises(AccessError):
+            self.as_user(run.line_ids,self.manager).write(dict(status='verified'))
+        d = self.as_user(self.conn,self.viewer).dashboard()
+        self.assertEqual(d['cards'][-1]['count'],2)
+        self.assertIn(('Gross','200.00'),d['totals'][2]['values'])
+
+    def test_retry(self):
+        self.export()
+        job = self.doc.qbd_jobs
+        run = self.request(job)
+        for n in range(3):
+            self.connect()
+            self.assertIn('InvoiceQueryRq',self.send())
+            self.call('closeConnection')
+            self.env.invalidate_all()
+            line = run.line_ids
+            self.assertEqual(line.attempts,n+1)
+            self.assertGreater(line.retry_at,now())
+            self.conn._expire_financial()
+            self.conn._expire_financial()
+            self.assertEqual(job.attempt_count,1)
+            self.assertFalse(run.completed_at)
+            line._update(dict(retry_at=now()-timedelta(seconds=1)))
+        self.assertEqual(run.state,'incomplete')
+        self.assertEqual(job.state,'verified')
+
+    def test_period_activity(self):
+        self.accountant(self.manager)
+        self.conn.write(dict(configured_closing_date=self.doc.date))
+        for _ in range(2):
+            self.assertFalse(self.wizard().eligible)
+        domain = [('source_move_id','=',self.doc.id)]
+        issue = self.env['gt.qbd.exception'].search(domain)
+        self.assertEqual(len(issue),1)
+        self.assertEqual(issue.occurrences,2)
+        self.assertEqual(issue.exception_type,'closed_period')
+        self.assertTrue(issue.activity_id)
+        self.assertEqual(len(self.doc.activity_ids),1)
+        with self.assertRaises(AccessError):
+            self.as_user(issue,self.operator).action_resolve()
+        with self.assertRaises(ValidationError):
+            issue.action_resolve()
+        issue.write(dict(resolution_reason='Checked cutoff',evidence_reference='Review 10'))
+        with self.assertRaises(ValidationError):
+            issue.action_resolve()
+        self.conn.write(dict(configured_closing_date=False))
+        issue.action_resolve()
+        self.assertFalse(issue.activity_id)
+        self.conn.write(dict(configured_closing_date=self.doc.date))
+        self.wizard()
+        self.assertEqual(self.env['gt.qbd.exception'].search_count(domain),2)
+
+    def test_restore_and_diagnostics(self):
+        self.export()
+        job = self.doc.qbd_jobs
+        binding = job.binding_id
+        self.conn.action_restore()
+        self.assertFalse(self.conn.enabled)
+        self.assertFalse(self.conn._authorized_payment())
+        self.assertEqual(job.binding_id,binding)
+        with self.assertRaises(AccessError):
+            self.as_user(self.conn,self.operator).action_diagnostics()
+        summary = self.as_user(self.conn,self.manager).action_diagnostics()['params']['message']
+        for secret in (self.conn.credential_digest,self.password,self.ticket,job.exact_request,self.conn.qbwc_username):
+            self.assertNotIn(secret,summary)
+        self.assertIn('restore',summary)
+
+    def test_dashboard(self):
+        with self.assertRaises(AccessError):
+            self.as_user(self.conn,self.outsider).dashboard()
+        with self.assertRaises(ValidationError):
+            self.as_user(self.conn,self.viewer).dashboard(self.b.id)
+        self.assertFalse(self.as_user(self.conn,self.both).dashboard(self.b.id)['connection'])
+        self.assertIn(('Expected','—'),self.conn.dashboard()['totals'][0]['values'])
+        self.export()
+        self.accountant(self.viewer)
+        service = self.as_user(self.conn,self.viewer)
+        d = service.dashboard(self.a.id,self.conn.id)
+        self.assertEqual(d['cards'][0]['count'],1)
+        for card in d['cards']:
+            self.assertEqual(service.env[card['model']].search_count(card['domain']),card['count'])
+        self.assertFalse(service.dashboard(start='2099-01-01')['cards'][0]['count'])
+        self.assertFalse(self.as_user(self.conn,self.operator).dashboard()['cards'][0]['count'])
+
+    def test_dashboard_browser(self):
+        self.accountant(self.operator)
+        action = self.env.ref('gt_quickbooks_desktop_exchange.dashboard')
+        self.browser_js('/odoo/action-%s' % action.id, """
+            (async () => {
+                const wait = async selector => {
+                    for (let i=0; i<200; i++) {
+                        const el = document.querySelector(selector);
+                        if (el) return el;
+                        await new Promise(resolve => setTimeout(resolve,100));
+                    }
+                    throw Error(selector + ' ' + document.body.innerText.slice(0,600));
+                };
+                const page = await wait('.o_qbd_dashboard');
+                if (page.querySelectorAll('.qbd_cards button').length !== 6) throw Error('KPI count');
+                page.style.width = '360px';
+                if (page.scrollWidth > page.clientWidth + 2) throw Error('overflow');
+                page.querySelector('.qbd_cards button').click();
+                await wait('.o_list_view');
+                console.log('test successful');
+            })();
+        """,login=self.operator.login,timeout=90)
+
+    def test_distributor(self):
+        self.a.name='Sample US Distributor'
+        a = self.make(lines=[(1,10000,0)])
+        b = self.make(lines=[(1,3888.89,0)])
+        self.assertEqual((a.amount_tax,a.amount_total,b.amount_total),(800,10800,4200))
+        self.export(a)
+        self.export(b)
+        payments = []
+        for amount, docs, before, after in [
+                (6000,[a],self.remote(10800,a),self.remote(4800,a)),
+                (5000,[a,b],self.remote(4800,a)+self.remote(4200,b),self.remote(0,a)+self.remote(4000,b))]:
+            p = self.pay(amount,docs)
+            job, query = self.dispatch(p,before)
+            body = self.acknowledge(job,query)
+            self.assertEqual(self.receive(response(self.send(),body)),85)
+            self.assertEqual(self.receive(response(self.send(),after)),90)
+            self.cleanup(job)
+            self.assertEqual(self.local(p).results[0]['status'],'already_exported')
+            payments.append(job)
+        self.assertEqual(sorted(payments[1].allocation_ids.mapped('amount')),[200,4800])
+        self.assertEqual((a.amount_residual,b.amount_residual),(0,4000))
+        self.assertEqual(self.wizard(a|b).eligible,0)
+        jobs = (a|b).qbd_jobs | payments[0] | payments[1]
+        run = self.request(jobs)
+        for body in [self.remote(0,a),self.remote(4000,b),*map(self.receipt,payments)]:
+            self.observe(body)
+        self.assertEqual(run.state,'completed',run.controls)
+        for value in ('15,000.00','11,000.00','4,000.00'):
+            self.assertIn(value,run.controls)
+        self.assertEqual(len(jobs.binding_id),4)
+        self.assertEqual(len(jobs.attempt_ids),4)
+        self.assertEqual([c['count'] for c in self.conn.dashboard()['cards']],[2,2,0,0,0,0])

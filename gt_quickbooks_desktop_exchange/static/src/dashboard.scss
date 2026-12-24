@@ -6,7 +6,7 @@
     .qbd_cards {
         display: grid;
         gap: 12px;
-        grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
         strong { color: #165b99; }
     }
     label, select { max-width: 100%; }

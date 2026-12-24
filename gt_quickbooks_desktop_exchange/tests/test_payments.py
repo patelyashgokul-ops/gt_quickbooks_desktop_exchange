@@ -10,8 +10,7 @@ from .. import codec, payment_xml, invoice_xml
 from ..models import payments, invoices, receipts
 
 
-@tagged('post_install','-at_install')
-class TestPayments(fixture.InvoiceSetup, ExchangeCase, HttpCase):
+class ReceiptSetup(fixture.InvoiceSetup):
     call = fixture.TestInvoices.call
     send = fixture.TestInvoices.send
     receive = fixture.TestInvoices.receive
@@ -116,6 +115,9 @@ class TestPayments(fixture.InvoiceSetup, ExchangeCase, HttpCase):
         self.assertEqual(j.state,'acknowledged')
         return body
 
+
+@tagged('post_install','-at_install')
+class TestPayments(ReceiptSetup, ExchangeCase, HttpCase):
     def test_partial(self):
         self.export()
         p = self.pay()
