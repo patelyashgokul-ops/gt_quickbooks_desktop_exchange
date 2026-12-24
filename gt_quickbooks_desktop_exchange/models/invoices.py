@@ -37,7 +37,7 @@ class Connection(models.Model):
     def action_approve_invoices(self):
         self._authorize()
         self._lock()
-        require(self.exchange_start_date and self.responsible_user_id and self.enabled
+        require(not self.hold_reason and self.exchange_start_date and self.responsible_user_id and self.enabled
                 and self.run_id.state == 'completed' and self._fresh(self.last_refresh)
                 and self._fresh(self.closing_date_verified_at) and self._fresh(self.last_verified_at)
                 and self.negotiated_qbxml_version == '13.0', 'Set start, owner and refresh US masters.')

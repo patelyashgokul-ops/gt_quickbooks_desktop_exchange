@@ -81,7 +81,7 @@ class Connection(models.Model):
 
     @api.depends('state','active','last_verified_at','last_error','pending_review','run_id.state',
                  'closing_date_verified_at','detected_closing_date','configured_closing_date',
-                 'exchange_start_date','company_id')
+                 'exchange_start_date','company_id','hold_reason','last_auth')
     def _status(self):
         for c in self:
             c.exception_count = self.env['gt.qbd.exception'].search_count([

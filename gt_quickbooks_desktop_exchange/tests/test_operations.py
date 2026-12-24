@@ -51,6 +51,7 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
         self.env.invalidate_all()
         self.assertEqual(job.state,'uncertain')
         self.assertEqual(job.case_ids.status_class,'storage_failure')
+        self.assertEqual(job.case_ids.interruption,'SDK storage_failure')
         self.assertEqual(self.conn.hold_reason,'storage_failure')
         self.assertFalse(self.conn._authorized_invoice())
         self.assertEqual(job.exact_request,query)
@@ -202,6 +203,21 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
         for secret in (self.conn.credential_digest,self.password,self.ticket,job.exact_request,self.conn.qbwc_username):
             self.assertNotIn(secret,summary)
         self.assertIn('restore',summary)
+        self.conn.action_verify()
+        self.connect()
+        self.call('closeConnection')
+        self.env.invalidate_all()
+        self.conn.action_confirm()
+        self.assertEqual(job.binding_id,binding)
+        self.assertTrue(self.conn.enabled)
+        self.assertFalse(self.conn._authorized_invoice())
+        with self.assertRaises(ValidationError):
+            self.conn.action_approve_invoices()
+        issue = self.env['gt.qbd.exception'].search([('connection_id','=',self.conn.id),
+                                                     ('exception_type','=','restore')])
+        issue.write(dict(resolution_reason='Review',evidence_reference='Backup 1'))
+        with self.assertRaises(ValidationError):
+            issue.action_resolve()
 
     def test_dashboard(self):
         with self.assertRaises(AccessError):
@@ -408,4 +424,68 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
                 console.log('test successful');
             })().catch(error => console.error(error.message));
         """,login=self.manager.login,timeout=90)
+
+
+    def test_queued_receipt_timing(self):
+        self.export()
+        p = self.pay(400)
+        self.local(p).action_queue()
+        # Rotate before authentication. No Add was sent. Prioritize a read.
+        self.password = self.conn.action_rotate()['params']['message']
+        self.assertEqual(p.qbd_jobs.state,'queued')
+        self.assertFalse(p.qbd_jobs.attempt_ids)
+        run = self.request(self.doc.qbd_jobs)
+        with self.assertRaises(ValidationError):
+            self.request(self.doc.qbd_jobs)
+        self.observe(self.remote(1080))
+        line = run.line_ids
+        self.assertEqual(line.status,'synchronization_delay')
+        self.assertEqual((line.local_residual,line.expected_balance,line.confirmed,line.pending,
+                          line.explained,line.balance_delta),(680,1080,0,400,400,0))
+        self.assertEqual(p.qbd_jobs.batch_id.verified_total,0)
+        self.assertFalse(p.qbd_jobs.attempt_ids)
+
+    def test_invoice_recovery_review(self):
+        self.wizard().action_queue()
+        self.connect()
+        for _ in range(2):
+            self.receive(response(self.send(),code='1'))
+        request = self.send()
+        body = self.remote(1080)
+        j = self.doc.qbd_jobs
+        ticket = self.ticket
+        self.call('closeConnection')
+        self.env.invalidate_all()
+        case = j.case_ids
+        self.assertEqual(case.state,'open')
+        case.action_search()
+        self.connect()
+        with self.assertRaises(ValueError):
+            self.conn._callback('receiveResponseXML',dict(ticket=ticket,hresult='',message='',
+                response=response(request,body)),'fixture')
+        result = response(self.send(),body)
+        self.assertEqual(self.receive(result),100)
+        self.assertEqual(self.receive(result),100)
+        self.env.invalidate_all()
+        self.assertEqual(case.state,'candidate_review')
+        self.assertEqual(len(case.evidence_ids),1)
+        case.evidence_ids.action_check()
+        self.connect()
+        self.assertEqual(self.receive(response(self.send(),body)),100)
+        self.env.invalidate_all()
+        candidate = j.evidence_ids.filtered(lambda r:r.stage=='Candidate')
+        candidate._decide('External ID and register 42',link=True)
+        self.assertEqual(j.state,'acknowledged')
+        for issue in j.issue_ids:
+            issue.write(dict(resolution_reason='Compared register',evidence_reference='42'))
+            issue.action_resolve()
+        self.assertEqual(case.state,'confirmed_executed')
+        j.action_readback()
+        self.connect()
+        self.assertEqual(self.receive(response(self.send(),body)),90)
+        self.cleanup(j)
+        self.assertEqual(case.state,'resolved')
+        self.assertEqual(j.exact_request,request)
+        self.assertEqual(j.attempt_count,1)
+        self.assertEqual(self.env['gt.qbd.binding'].search_count([('move_id','=',self.doc.id)]),1)
 

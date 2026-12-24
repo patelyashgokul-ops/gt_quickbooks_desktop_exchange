@@ -104,6 +104,8 @@ class Case(models.Model):
     currency_id = fields.Many2one(related='company_id.currency_id')
     remote_txn = fields.Char(related='job_id.remote_txn')
     health = fields.Char(related='connection_id.health')
+    interruption = fields.Char(related='job_id.dispatch_session_id.run_id.error', compute_sudo=True)
+    request_id = fields.Char(related='attempt_id.request_identifier')
     responsible_user_id = fields.Many2one('res.users', check_company=True)
     evidence_ids = fields.One2many(related='job_id.evidence_ids', compute_sudo=False)
     investigation_count = fields.Integer()

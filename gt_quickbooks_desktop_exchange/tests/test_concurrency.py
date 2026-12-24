@@ -125,14 +125,17 @@ class TestConcurrency(TransactionCase):
 
         self.startPatcher(patch.object(invoices, 'DEVICE_VERIFIED', True))
 
+        # Each independent connector fixture has its own source throttle bucket.
+        origin = 'race-'+uid()
+
         def send(env):
-            return env['gt.qbd.connection']._callback('sendRequestXML',dict(ticket=ticket,**CAPS),'race')
+            return env['gt.qbd.connection']._callback('sendRequestXML',dict(ticket=ticket,**CAPS),origin)
 
         def step(body, **attrs):
             query=send(env)
             data=response(query,body,code='0' if body else '1',**attrs)
             self.assertGreater(c._callback('receiveResponseXML',dict(ticket=ticket,response=data,
-                hresult='',message=''),'race'),0)
+                hresult='',message=''),origin),0)
 
         with self.registry.cursor() as cr:
             env=api.Environment(cr,SUPERUSER_ID,{})
@@ -154,7 +157,7 @@ class TestConcurrency(TransactionCase):
             auth=dict(strUserName=c.qbwc_username,strPassword=c.action_rotate()['params']['message'])
             for start in (c.action_verify,c.action_refresh):
                 start()
-                ticket=c._callback('authenticate',auth,'race')[0]
+                ticket=c._callback('authenticate',auth,origin)[0]
                 for body in (HOST,company(c),PREFS):
                     step(body)
                 if c.pending_review:
@@ -186,7 +189,7 @@ class TestConcurrency(TransactionCase):
             wizard=env['gt.qbd.preflight'].browse(move.action_qbd_preflight()['res_id'])
             self.assertEqual(wizard.eligible,1,wizard.report)
             wizard.action_queue()
-            ticket=c._callback('authenticate',auth,'race')[0]
+            ticket=c._callback('authenticate',auth,origin)[0]
             for body in (HOST,company(c),PREFS,'',''):
                 step(body)
             job_id=move.qbd_jobs.id
@@ -207,12 +210,12 @@ class TestConcurrency(TransactionCase):
                 ack = response(send(env),body).replace('<QBXMLMsgsRs>',
                     f'<QBXMLMsgsRs messageSetStatusCode="0" newMessageSetID="{job.recovery}">')
                 self.assertEqual(c._callback('receiveResponseXML',dict(ticket=ticket,response=ack,
-                    hresult='',message=''),'race'),80)
+                    hresult='',message=''),origin),80)
                 step(body)
                 self.assertIn('oldMessageSetID',send(env))
                 clear = f'<QBXML><QBXMLMsgsRs oldMessageSetID="{job.recovery}" messageSetStatusCode="0"/></QBXML>'
                 self.assertEqual(c._callback('receiveResponseXML',dict(ticket=ticket,response=clear,
-                    hresult='',message=''),'race'),100)
+                    hresult='',message=''),origin),100)
                 c.with_user(owner).action_approve_receipts()
                 pays = env['account.payment'].create([dict(payment_type='inbound',partner_type='customer',
                     partner_id=customer.id,amount=amount,date=move.date,journal_id=bank.id,
@@ -223,7 +226,7 @@ class TestConcurrency(TransactionCase):
                 wizard = env['gt.qbd.receipt'].browse(pays.action_qbd_preflight()['res_id'])
                 self.assertEqual([r['status'] for r in wizard.results],['eligible','eligible'],wizard.report)
                 wizard.action_queue()
-                ticket=c._callback('authenticate',auth,'race')[0]
+                ticket=c._callback('authenticate',auth,origin)[0]
                 for reply in (HOST,company(c),PREFS,'','',body):
                     step(reply)
                 job_id = pays[0].qbd_jobs.id
@@ -243,7 +246,7 @@ class TestConcurrency(TransactionCase):
                 self.assertFalse(job.connection_id._live())
                 self.assertFalse(job.case_ids)
                 return
-            job.connection_id._callback('closeConnection',dict(ticket=ticket),'race')
+            job.connection_id._callback('closeConnection',dict(ticket=ticket),origin)
             self.assertEqual(job.state,'uncertain')
             self.assertEqual(len(job.case_ids),1)
             self.assertEqual(job.case_ids.request_hash,digest(job.exact_request))
