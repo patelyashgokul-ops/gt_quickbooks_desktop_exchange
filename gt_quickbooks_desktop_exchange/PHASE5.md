@@ -118,3 +118,30 @@ There is no verified edition, maintenance release, client build, negotiated vers
 
 [AC-01 through AC-45](ACCEPTANCE.md) records 36 locally verified, seven partial, AC-43 blocked and AC-45 reserved for the final phase. P5-01 through P5-08 have local regression, negative recovery, evidence, comparison, timing and change-detection coverage. P5-09 through P5-12 cover workbench, dashboard, controls and isolation within the documented scope. P5-13 covers install and retention. P5-14 and P5-15 require preserving these limits and carrying open findings forward. No publication approval follows from a local pass.
 
+
+## Final installed UI checks
+
+~~~powershell
+$env:QBD_DISPOSABLE=$base
+$a[0]='.test/p5ui.py'
+.venv/Scripts/python @a "--test-tags=${t}test_dashboard_filters_browser,${t}test_workbench_browser,${t}test_dashboard_browser" --logfile=.test/p5detail3.log --screenshots=.test
+~~~
+
+The final Chrome rerun passed 3 of 3, zero failures or errors. The first expanded run exposed an OWL selector conversion error. Both selectors now pass browser values to server-side validation. The new resolution check initially failed because the interrupted payment invalidated cutoff verification. A new authenticated read restored preferences before the manager resolved the separate invoice issue. The payment remained uncertain. No period guard was relaxed.
+
+The installed client exercised app navigation, switching connections, accounting dates and reset, KPI counts and navigation, a 147-character reference at 360px component width, the recovery form, closed-period resolution with previously entered evidence and database confirmation, reconciliation controls and result rows, batch totals and the payment allocation table. The invoice browser test separately opened native invoice preflight and checked that dispatch stayed locked. Browser tests monitored console errors. Company switching and unauthorized financial access were checked at the service layer. No physical phone, interactive multi-company switch, exhaustive smart-button walkthrough or downloaded export file was tested.
+
+The screenshot helper captures the real Chrome window at the end of each successful test, after any navigation. Files are under project .test/gtqbd_p1_b5c36c2738a94e04a655e49881eba52b/screenshots/.
+
+- p5_20261224_113254_168550_test_dashboard_browser.png
+- p5_20261224_113305_374099_test_dashboard_filters_browser.png
+- p5_20261224_113319_766092_test_workbench_browser.png
+
+The fixtures simulate approved financial capability in test memory. A ready indicator in test captures is not a production entitlement.
+
+## Disposition
+
+**PHASE 5 COMPLETE — READY FOR PHASE 6** for the documented, locally tested scope. The decision uses the unavailable-Desktop fallback in section 69. Restore detection depends on administrator reporting, historical balances without sufficient evidence remain unresolved, and positive SDK recovery paths remain locked. Re-run the entire suite on the final release candidate, complete the manual UI checks above and obtain the missing independent evidence before release. Phase 6 has not started.
+
+**REAL QUICKBOOKS FINANCIAL INTEROPERABILITY NOT VERIFIED — MANDATORY PUBLICATION GATE REMAINS OPEN**
+
