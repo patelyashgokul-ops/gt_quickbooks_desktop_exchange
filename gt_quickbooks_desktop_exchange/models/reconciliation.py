@@ -263,10 +263,10 @@ class Line(models.Model):
             status = 'remote_missing'
         elif row.result=='unavailable':
             status = 'insufficient_evidence'
-        elif vals['amount_delta']:
-            status = 'amount_difference'
         elif 'SalesTaxTotal' in differences:
             status = 'tax_difference'
+        elif vals['amount_delta']:
+            status = 'amount_difference'
         elif any(k.startswith('allocation') or k=='application_structure' for k in differences):
             status = 'payment_allocation_difference'
         elif row.result!='verified':
@@ -287,10 +287,9 @@ class Line(models.Model):
             issue = j._issue('insufficient_evidence' if status=='stale' else status)
             vals['exception_id'] = issue.id
             if row.result!='verified':
-                if j.payment_id:
-                    j._receipt_difference(row)
-                else:
-                    j._record_result(row)
+                j._update(dict(state='acknowledged',verification=row.result,
+                               actual=vals['observed'], difference=vals['amount_delta']))
+                j.binding_id._update(dict(verification_state='acknowledged'))
         self._update(vals)
         j._update(dict(last_result_id=self.id))
         self.connection_id._event('Reconciliation '+status,j.job_uuid,row.checksum)

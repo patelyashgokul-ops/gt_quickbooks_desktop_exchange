@@ -258,9 +258,12 @@ class Scoped(models.AbstractModel):
         moves = self.env['account.move']._access_domain('read')
         if self._name == 'gt.qbd.exception':
             for source, policy in [('source_move_id',moves),('source_payment_id',allowed)]:
-                domain &= Domain(source,'=',False) | Domain(source,'any',policy)
-        domain &= Domain(prefix+'financial','!=',True) | Domain(prefix+'move_id','=',False) | Domain(prefix+'move_id','any',moves)
-        domain &= Domain(path,'=',False) | Domain(path,'any',allowed)
+                domain &= Domain(source,'=',False) | Domain(source,'any!',policy)
+        invoice = Domain(prefix+'move_id','=',False) | Domain(prefix+'move_id','any!',moves)
+        if self._name != 'gt.qbd.binding':
+            invoice |= Domain(prefix+'financial','!=',True)
+        domain &= invoice
+        domain &= Domain(path,'=',False) | Domain(path,'any!',allowed)
         if self._name == 'gt.qbd.allocation':
             domain &= Domain('invoice_job_id.move_id','any',self.env['account.move']._access_domain('read'))
         return domain

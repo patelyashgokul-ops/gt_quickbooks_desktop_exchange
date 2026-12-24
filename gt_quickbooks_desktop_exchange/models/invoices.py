@@ -57,7 +57,7 @@ class Connection(models.Model):
 
     def _interrupt(self, reason, request_key=None):
         job = self.sudo().run_id.invoice_job_id
-        if job and self.run_id.state == 'running':
+        if job and (self.run_id.state == 'running' or (self.run_id.state=='queued' and self.run_id.sudo().reconciliation_line_id)):
             if self.run_id.sudo().reconciliation_line_id:
                 self.run_id.sudo().reconciliation_line_id._retry()
             else:

@@ -146,6 +146,7 @@ class Connection(models.Model):
     last_payment_check = fields.Datetime()
 
     def _hold(self, reason):
+        require(not self.hold_reason or self.hold_reason==reason, 'Investigate the existing financial hold.')
         self._update(dict(hold_reason=reason, hold_since=now(), approved_at=False, approved_by=False,
                           receipt_approval=False, receipt_manager_id=False, last_refresh=False))
         self.env['gt.qbd.exception']._raise_issue(self, reason)
