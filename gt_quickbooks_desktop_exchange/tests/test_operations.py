@@ -426,6 +426,7 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
         self.export()
         self.request(self.doc.qbd_jobs)
         self.observe(self.remote(1080))
+        self.conn.action_disable_invoices()
         self.env['gt.qbd.connection'].create({'name':'ZZZ spare connection'})
         action = self.env.ref('gt_quickbooks_desktop_exchange.dashboard')
         self.browser_js('/odoo/action-%s' % action.id, """
@@ -440,6 +441,8 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
                 }
                 await count('1');
                 const page=document.querySelector('.o_qbd_dashboard');
+                if (!page.textContent.includes('Invoice writes locked') ||
+                    !page.textContent.includes('Receipt writes locked')) throw Error('Write status');
                 if(page.querySelectorAll('select').length!==2) throw Error('Missing selectors');
                 const selector=page.querySelectorAll('select')[1];
                 if(selector.options.length!==2) throw Error('Connection count');
@@ -459,6 +462,77 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
             })().catch(error => console.error(error.message));
         """,login=self.manager.login,timeout=90)
 
+
+    def test_setup_browser(self):
+        self.accountant(self.manager)
+        self.conn.action_disable_invoices()
+        action = self.env.ref('gt_quickbooks_desktop_exchange.dashboard')
+        self.browser_js('/odoo/action-%s' % action.id, """
+            (async () => {
+                async function wait(selector, text='') {
+                    for (let i=0; i<150; i++) {
+                        const el = [...document.querySelectorAll(selector)].find(n =>
+                            n.getClientRects().length && n.textContent.includes(text));
+                        if (el) return el;
+                        await new Promise(resolve => setTimeout(resolve,100));
+                    }
+                    throw Error('Missing ' + selector + ' ' + text);
+                }
+                async function menu(section, item) {
+                    for (const id of [section, item]) {
+                        (await wait('[data-menu-xmlid="gt_quickbooks_desktop_exchange.'+id+'"]')).click();
+                    }
+                }
+                await wait('.o_qbd_dashboard');
+                await menu('config','menu_action_35');
+                (await wait('td[name="health"]')).click();
+                (await wait('button[name="action_setup"]')).click();
+                await wait('.modal button[name="action_download"]');
+                await wait('.modal [name="period_status"]');
+                const r = await fetch('/gt_quickbooks_desktop_exchange/qbwc/%d/configuration.qwc');
+                if (!r.ok || !r.headers.get('Content-Disposition')?.includes('attachment') ||
+                    !(await r.text()).includes('<QBWCXML>')) throw Error('QWC download');
+                (await wait('.modal footer button','Close')).click();
+                (await wait('button[name="action_diagnostics"]')).click();
+                await wait('.o_notification','Review before sharing');
+                await menu('reports','audit_history_menu');
+                await wait('td[name="correlation"]');
+                await menu('config','references_menu');
+                await wait('td[name="remote_full_name"]');
+                for (const [id, ref] of [[37,'Buyer'],[39,'Work'],[43,'State'],[45,'Check'],[41,'Sales']]) {
+                    await menu('config','menu_action_'+id);
+                    await wait('td[name="remote_record_id"]',ref);
+                }
+                console.log('test successful');
+            })().catch(error => console.error(error.message));
+        """ % self.conn.id, login=self.manager.login,timeout=120)
+
+    def test_receipt_browser(self):
+        from unittest.mock import patch
+        from ..models import payments
+        self.accountant(self.operator)
+        self.export()
+        payment = self.pay()
+        with patch.object(payments, 'DEVICE_VERIFIED', False):
+            self.browser_js('/odoo/account.payment/%s' % payment.id, """
+                (async () => {
+                    async function wait(selector) {
+                        for (let i=0; i<160; i++) {
+                            const node = document.querySelector(selector);
+                            if (node?.getClientRects().length) return node;
+                            await new Promise(resolve => setTimeout(resolve,100));
+                        }
+                        throw Error(selector);
+                    }
+                    await wait('button[name="action_qbd_history"]');
+                    (await wait('button[name="action_qbd_preflight"]')).click();
+                    const text = (await wait('.modal [name="report"]')).innerText;
+                    if (!text.includes('apply 400.00') || !text.includes('local open 680.00') ||
+                        document.querySelector('.modal button[name="action_queue"]')?.getClientRects().length)
+                        throw Error('Receipt preview or dispatch lock');
+                    console.log('test successful');
+                })().catch(error => console.error(error.message));
+            """,login=self.operator.login,timeout=90)
 
     def test_queued_receipt_timing(self):
         self.export()
