@@ -8,9 +8,12 @@ from .codec import check, scalar, guid
 
 
 def decimal(value):
+    if isinstance(value, str):
+        # Decimal also accepts exponents, separators and non-ASCII digits.
+        check(re.fullmatch(r'-?[0-9]+(?:\.[0-9]+)?', value))
     try:
         number = Decimal(str(value))
-        check(number.is_finite() and abs(number) < 10**10)
+        check(number.is_finite() and number.copy_abs() < 10**10)
         return number
     except InvalidOperation:
         raise ValueError('Invalid decimal') from None

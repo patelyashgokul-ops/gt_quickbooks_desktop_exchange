@@ -39,7 +39,7 @@
               <button class="btn w-100 text-start border-bottom p-3" t-foreach="d.issues" t-as="issue" t-key="issue.id" t-on-click="() => this.investigate(issue.id)">
                 <span class="badge text-bg-secondary text-uppercase me-2" t-out="issue.urgency"/>
                 <strong t-out="issue.reason"/> · <t t-out="issue.source"/>
-                <div class="text-muted">USD <t t-out="issue.amount"/> · <t t-out="issue.owner"/> · Since <t t-out="issue.since"/> UTC</div>
+                <div class="text-muted"><t t-out="issue.currency"/> <t t-out="issue.amount"/> · <t t-out="issue.owner"/> · Since <t t-out="issue.since"/> UTC</div>
               </button>
             </div>
           </section>

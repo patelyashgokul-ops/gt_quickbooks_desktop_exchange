@@ -602,7 +602,7 @@
             </search>
         </field>
     </record>
-    <menuitem id="root" name="QuickBooks Exchange" sequence="25" groups="gt_quickbooks_desktop_exchange.group_qbd_viewer" />
+    <menuitem id="root" name="QuickBooks Exchange" sequence="25" web_icon="gt_quickbooks_desktop_exchange,static/description/icon.png" groups="gt_quickbooks_desktop_exchange.group_qbd_viewer" />
     <menuitem id="exchange" name="Exchange" sequence="26" parent="root" />
     <menuitem id="issues" name="Exceptions" sequence="27" parent="root" />
     <menuitem id="config" name="Configuration" sequence="29" parent="root" />

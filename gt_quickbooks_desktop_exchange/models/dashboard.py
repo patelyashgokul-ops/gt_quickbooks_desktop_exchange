@@ -73,5 +73,6 @@ class Connection(models.Model):
             result['issues'].append(dict(id=issue.id, urgency=issue.urgency,
                 reason=issue.exception_type.replace('_',' '), source=doc.display_name if doc else selected.name,
                 owner=issue.responsible_user_id.name or 'Unassigned', since=issue.detected_at,
+                currency=doc.currency_id.name if doc else '',
                 amount=f'{issue.source_amount:,.2f}' if doc else '—'))
         return result

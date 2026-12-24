@@ -500,9 +500,26 @@ class TestProtocol(ExchangeCase):
         self.assertEqual(self.c.run_id.created_count,1)
 
     def test_invalid_origin(self):
-        self.env['ir.config_parameter'].set_str('gt_qbd.origin','https://host.example@attacker.example')
-        with self.assertRaises(ValidationError):
-            self.c._configuration()
+        for host in ('host.example@attacker.example', 'host-.example', 'a'*64+'.example',
+                     'example.org/path', 'abc.'*64+'org'):
+            self.env['ir.config_parameter'].set_str('gt_qbd.origin','https://'+host)
+            with self.assertRaises(ValidationError):
+                self.c._configuration()
+
+    def test_missing_file_path(self):
+        self.begin()
+        request = self.call('sendRequestXML', **dict(CAPS, strCompanyFileName=r'C:\test\A.qbw'))
+        self.assertGreater(self.receive(response(request, HOST)), 0)
+        self.assertEqual(self.send(), '')
+        self.assertEqual(self.c.state, 'suspended')
+        self.assertEqual(self.c.run_id.error, 'Company identity mismatch')
+
+    def test_financial_number_format(self):
+        from ..invoice_xml import money
+        for value in ('1_000.00', '1E3', '1e999999999', '1.001', 'NaN', '１２'):
+            with self.assertRaises(ValueError):
+                money(value)
+        self.assertEqual(money('-100.25'), '-100.25')
 
 
     def test_file_changed_mid_scan(self):

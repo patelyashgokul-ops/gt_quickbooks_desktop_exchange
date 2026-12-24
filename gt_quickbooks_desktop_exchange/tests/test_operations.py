@@ -236,6 +236,14 @@ class TestOperations(ReceiptSetup, ExchangeCase, HttpCase):
         self.assertFalse(service.dashboard(start='2099-01-01')['cards'][0]['count'])
         self.assertFalse(self.as_user(self.conn,self.operator).dashboard()['cards'][0]['count'])
 
+    def test_exception_currency(self):
+        draft = self.make(post=False)
+        draft.currency_id = self.env.ref('base.EUR')
+        self.env['gt.qbd.exception']._raise_issue(self.conn, 'unsupported_currency', source=draft)
+        issue = self.conn.dashboard(self.a.id, self.conn.id)['issues'][0]
+        self.assertEqual(issue['currency'], 'EUR')
+        self.assertEqual(issue['amount'], f'{draft.amount_total:,.2f}')
+
     def test_dashboard_browser(self):
         self.accountant(self.operator)
         draft = self.make(post=False)

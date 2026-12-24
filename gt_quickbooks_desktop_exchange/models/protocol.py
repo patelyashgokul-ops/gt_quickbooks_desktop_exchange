@@ -177,7 +177,9 @@ class Session(models.Model):
         check(args['qbXMLCountry'] == 'US' and 8 <= int(args['qbXMLMajorVers']) <= 99
               and 0 <= int(args['qbXMLMinorVers']) <= 99, 'Unsupported US Enterprise release or SDK')
         path = args['strCompanyFileName']
-        check(not path or not c.expected_company_file or path.casefold() == c.expected_company_file.casefold(),
+        # Once supplied, a file path must remain present for this session.
+        check(path or not (c.expected_company_file or self.file_path_hash), 'Company identity mismatch')
+        check(not c.expected_company_file or path.casefold() == c.expected_company_file.casefold(),
               'Company identity mismatch')
         if path:
             fingerprint = digest(path.casefold())

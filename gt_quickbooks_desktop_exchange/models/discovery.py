@@ -215,7 +215,8 @@ class Connection(models.Model):
     @api.model
     def _connector_origin(self):
         origin = self.env['ir.config_parameter'].sudo().get_str('gt_qbd.origin', '')
-        require(re.fullmatch(r'https://(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,63}', origin)
+        require((len(origin) <= 261 and re.fullmatch(
+                    r'https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}', origin))
                 or (config['test_enable'] and re.fullmatch(r'http://(localhost|127\.0\.0\.1):\d+', origin)),
                 'Set gt_qbd.origin to a dedicated HTTPS origin.')
         return origin

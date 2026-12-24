@@ -436,6 +436,9 @@ class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
         self.assertEqual(self.receive(response(self.send(),self.returned())),100)
         self.env.invalidate_all()
         row = self.job.evidence_ids
+        with self.assertRaisesRegex(ValidationError, 'cannot be dismissed'):
+            row._decide('Dismiss matching invoice')
+        self.assertFalse(row.decision)
         with self.assertRaises(ValidationError):
             row._decide('Check register matched', link=True)
         row.action_check()
