@@ -6,12 +6,12 @@
       <h1>QuickBooks Exchange</h1>
       <fieldset class="d-flex flex-wrap gap-3 align-items-end mb-3" t-att-disabled="this.state.busy">
         <label>Company
-          <select class="form-select" t-on-change="ev => this.load(Number(ev.target.value), false)">
+          <select class="form-select" t-on-change="ev => this.load(ev.target.value, false)">
             <option t-foreach="d.companies" t-as="c" t-key="c[0]" t-att-value="c[0]" t-att-selected="c[0] === d.company" t-out="c[1]"/>
           </select>
         </label>
         <label>Connection
-          <select class="form-select" t-on-change="ev => this.load(d.company, Number(ev.target.value))">
+          <select class="form-select" t-on-change="ev => this.load(d.company, ev.target.value)">
             <option t-foreach="d.connections" t-as="c" t-key="c[0]" t-att-value="c[0]" t-att-selected="c[0] === d.connection" t-out="c[1]"/>
           </select>
         </label>
