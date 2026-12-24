@@ -47,9 +47,12 @@ class Readback(models.Model):
         self._review()
         require(isinstance(reason,str) and 10 <= len(reason.strip()) <= 500, 'Document independent evidence.')
         job = self.job_id.sudo()
-        require(link or not self.details.get('ExternalGUID')
-                or guid(self.details['ExternalGUID']) != guid(job.job_uuid),
-                'The original external identity cannot be dismissed.')
+        external = self.details.get('ExternalGUID')
+        try:
+            matches = bool(external and guid(external) == guid(job.job_uuid))
+        except ValueError:
+            raise ValidationError('Invalid external identity. Request a fresh comparison.') from None
+        require(link or not matches, 'The original external identity cannot be dismissed.')
         if link:
             require(self.stage=='Candidate' and self.result=='verified',
                     'Request a matching exact TxnID comparison first.')
@@ -61,11 +64,9 @@ class Readback(models.Model):
             require(not any(r.stage in ('Candidate','Reference','CustomerDate') and r.txn
                             and r.txn != self.txn and r.decision!='unrelated' for r in job.evidence_ids),
                     'Resolve other payment candidates first.' if job.payment_id else 'Resolve other invoice candidates first.')
-            require(not self.details.get('ExternalGUID') or guid(self.details['ExternalGUID']) == guid(job.job_uuid),
-                    'Conflicting external transaction identity.')
+            require(not external or matches, 'Conflicting external transaction identity.')
             if job.dispatched_at:
-                require(self.details.get('ExternalGUID') and guid(self.details['ExternalGUID']) == guid(job.job_uuid),
-                        'Lost acknowledgement requires the original external identity.')
+                require(matches, 'Lost acknowledgement requires the original external identity.')
             job._bind(self.details, existing=True)
             if job.payment_id or job.dispatched_at:
                 job._update(dict(verification='pending', cleanup='pending' if job.dispatched_at else False))
@@ -217,7 +218,8 @@ class Session(models.Model):
         details = {}
         result = 'remote_missing'
         if node is not None:
-            details = dict(TxnID=scalar(node,'TxnID'))
+            # Preserve identity even if an amount or line cannot be parsed.
+            details = dict(TxnID=scalar(node,'TxnID'), ExternalGUID=xml.value(node,'ExternalGUID'))
             check(len(details['TxnID']) <= 36)
             try:
                 details = (payment_xml if job.payment_id else xml).compare(node, job.snapshot_payload)

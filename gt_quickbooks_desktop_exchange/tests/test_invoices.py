@@ -341,6 +341,17 @@ class TestInvoices(InvoiceSetup,ExchangeCase,HttpCase):
         self.assertFalse(self.job.exact_request)
         self.assertEqual(self.job.evidence_ids.txn,'TX')
 
+    def test_candidate_with_invalid_amount(self):
+        self.begin()
+        self.assertEqual(self.receive(response(self.send(), self.returned('1_000'))), 100)
+        self.env.invalidate_all()
+        row = self.job.evidence_ids
+        self.assertEqual(row.result, 'unavailable')
+        with self.assertRaisesRegex(ValidationError, 'cannot be dismissed'):
+            row._decide('Incomplete comparison')
+        self.assertFalse(row.decision)
+        self.assertEqual(self.job.state, 'blocked')
+
     def test_difference(self):
         self.assertEqual(self.receive(self.ack(self.dispatch())),80)
         self.assertEqual(self.receive(response(self.send(),self.returned('995'))),100)
