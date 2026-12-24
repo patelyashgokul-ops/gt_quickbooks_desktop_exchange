@@ -1,0 +1,14 @@
+.o_qbd_dashboard {
+    background: #f3f6fa;
+    color: #193550;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    .qbd_cards {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+        strong { color: #165b99; }
+    }
+    label, select { max-width: 100%; }
+    button:hover, button:focus-visible { box-shadow: inset 0 0 0 2px #2576af; }
+}
