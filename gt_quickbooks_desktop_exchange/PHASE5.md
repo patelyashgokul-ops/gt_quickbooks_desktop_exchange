@@ -54,3 +54,58 @@ Exchange Summary, batch controls and reconciliation runs and lines use native vi
 
 Company rules, exchange roles and accounting access apply together. Operator exports succeeded for permitted run, line, job and batch fields. Unauthorized users were refused even with export permission. The operator could not export the exact request. Manager diagnostics display an allowlisted local summary for review. No telemetry or automatic sharing. These controls do not protect against an administrator with direct database access.
 
+
+## Execution evidence
+
+Commands below use PowerShell from C:\PycharmProjects\odoo20. The shared arguments are factored out. These are historical disposable targets. Do not reinstall or reseed them to reproduce a fresh install.
+
+~~~powershell
+$m='gt_quickbooks_desktop_exchange'
+$base='gtqbd_p1_b5c36c2738a94e04a655e49881eba52b'
+$fresh='gtqbd_p1_abfa8684132d4eb398c772a205fb9132'
+$env:QBD_DISPOSABLE=$base
+$a=@('odoo-20.0/odoo-bin','-c','odoo-20.0/odoo.conf','-d',$base,'--stop-after-init','--without-demo','--max-cron-threads=0','--http-port=18341')
+.venv/Scripts/python @a -i $m "--test-tags=/$m" --logfile=.test/p5base.log
+.venv/Scripts/python @a -u $m "--test-tags=/${m}:TestOperations" --logfile=.test/p5ops.log --screenshots=.test
+$env:QBD_DISPOSABLE=$fresh
+$a[4]=$fresh
+$a[8]='--http-port=18343'
+.venv/Scripts/python @a -i $m --no-http --logfile=.test/p5fresh.log
+.venv/Scripts/python @a -u $m "--test-tags=/$m" --screenshots=.test --logfile=.test/p5final.log
+.venv/Scripts/python @a "--test-tags=/$m" --screenshots=.test --logfile=.test/p5complete.log
+$env:QBD_DISPOSABLE=$base
+$a[4]=$base
+$a[8]='--http-port=18341'
+$c="/${m}:TestConcurrency."
+$t="/${m}:TestOperations."
+.venv/Scripts/python @a -u $m "--test-tags=${c}test_abandoned_claim,${c}test_payment_send_race,${c}test_invoice_send_race" --screenshots=.test --logfile=.test/p5restartseed.log
+Get-Content -Raw .test/p5restart.py | .venv/Scripts/python odoo-20.0/odoo-bin shell -c odoo-20.0/odoo.conf -d $base --no-http --logfile=.test/p5restart2.log | Tee-Object .test/p5restart2.txt
+$a[0]='.test/p5ui.py'
+.venv/Scripts/python @a "--test-tags=${t}test_restore_and_diagnostics,${t}test_status_policy,${t}test_queued_receipt_timing,${t}test_invoice_recovery_review,${t}test_dashboard_filters_browser,${t}test_workbench_browser,${c}test_payment_send_race" --screenshots=.test --logfile=.test/p5more.log
+$a[0]='odoo-20.0/odoo-bin'
+.venv/Scripts/python @a "--test-tags=${t}test_native_export_and_request,${t}test_uncertain_payment_baseline,${t}test_cutover_read" --screenshots=.test --logfile=.test/p5exports.log
+.venv/Scripts/python .test/p5retain.py clone
+.venv/Scripts/python .test/p5retain.py before
+$env:QBD_DISPOSABLE='gtqbd_p1_991e27498c2b43aeb937cc487949eac6'
+.venv/Scripts/python odoo-20.0/odoo-bin -c odoo-20.0/odoo.conf -d $env:QBD_DISPOSABLE --max-cron-threads=0 --no-http -u $m --stop-after-init --logfile=.test/p5retained.log
+.venv/Scripts/python .test/p5retain.py after
+.venv/Scripts/python .test/p5validate.py
+.venv/Scripts/python custom_addons/gt_quickbooks_desktop_exchange/tests/check_contract.py
+~~~
+
+Fresh installation loaded 75 modules. Two disposable Phase 4 clones were upgraded. The final retention comparison preserved seven connection identities, seven job identities and states including four financial snapshots, 161 audit events, four mappings and one synthetic invoice binding. This tests selected columns and digests. No genuine ledger was migrated.
+
+| Log under project .test/ | Passed | Failed or errored |
+|---|---:|---:|
+| p5base.log before changes | 165 | 0 |
+| p5complete.log including two web tests | 180 | 0 |
+| p5restartseed.log | 3 | 0 |
+| p5more.log | 7 | 0 |
+| p5exports.log | 3 | 0 |
+
+The merged method list from the last four runs matches all **184 distinct add-on tests**, 0 failed, 0 skipped and 0 unexecuted methods. The full run started before the last six methods, hold and view refinements and browser test changes. Targeted reruns cover those changes. This is cumulative coverage. The [120-item verification map](P5_TESTS.md) distinguishes assertions, simulations and manual gaps. There is no one-to-one method count for requirements.
+
+Intermediate failed runs are retained. Fixes included the financial-job domain, SCSS compatibility, OWL event handling, issue assignment and activity lifecycle, expected access exceptions, race company and connector isolation, and loading Odoo timezone initialization before browser instrumentation. A clone lacked cached assets. An interrupted run during asset preparation was replaced by p5complete. Failures during development are excluded from the successful rerun totals.
+
+The 100 posted, queued invoice dashboard and batch measurement was **27 SQL statements in 0.110 seconds**. The 10,000-record synthetic master refresh processed 84 pages in 15.41 seconds with peak 29 SQL statements per page. The earlier baseline took 34.65 seconds. These are single local samples without real connector latency. The synthetic distributor case checked four operations, USD 15,000 invoiced, USD 11,000 applied and USD 4,000 outstanding. Enrollment and discovery were exercised separately from its preconfigured mappings.
+
