@@ -47,14 +47,14 @@ class Connector(http.Controller):
     def download(self, connection, **params):
         # Do not distinguish a different company's configuration from a missing one.
         if not 0 < connection <= 2147483647:
-            return request.not_found()
+            raise request.not_found()
         try:
             record = request.env['gt.qbd.connection'].browse(connection).exists()
             if not record:
-                return request.not_found()
+                raise request.not_found()
             configuration = record._configuration()
         except AccessError:
-            return request.not_found()
+            raise request.not_found() from None
         return request.make_response(configuration, [
             ('Content-Type', 'application/xml; charset=utf-8'),
             ('Content-Disposition', 'attachment; filename="QuickBooks-Exchange-%d.qwc"' % connection),

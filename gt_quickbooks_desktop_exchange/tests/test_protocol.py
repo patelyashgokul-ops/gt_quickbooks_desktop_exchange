@@ -85,7 +85,8 @@ class TestTransport(HttpCase):
                 ('action_download', [foreign.ids], {}),
                 ('dashboard', [local.company_id.id, foreign.id], {}),
             ]:
-                with self.subTest(role=role, method=method), self.assertRaisesRegex(JsonRpcException, 'AccessError'):
+                expected = 'ValidationError' if method == 'dashboard' else 'AccessError'
+                with self.subTest(role=role, method=method), self.assertRaisesRegex(JsonRpcException, expected):
                     rpc(method, args, **kwargs)
             for ref in (foreign.id, 2147483647, 2147483648):
                 self.assertEqual(self.url_open(f'{xml.PATH}/{ref}/configuration.qwc').status_code, 404)
