@@ -6,9 +6,10 @@ from lxml import etree as X
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import HttpCase, tagged
+from odoo.tests.common import JsonRpcException, new_test_user
 
 from .. import codec as xml
-from ..models.foundation import digest, uid
+from ..models.foundation import PREFIX, digest, uid
 from .common import ExchangeCase
 
 SOAP = xml.SOAP['text/xml']
@@ -56,6 +57,54 @@ def row(name, key, extra='', active='true'):
 
 @tagged('post_install','-at_install')
 class TestTransport(HttpCase):
+    def test_rpc_and_download_isolation(self):
+        env = self.env(su=True)
+        env['ir.config_parameter'].set_str('gt_qbd.origin', self.base_url())
+        other = env['res.company'].create({'name': 'RPC second company'})
+        model = 'gt.qbd.connection'
+        local = env[model].create({'name': 'RPC local'})
+        foreign = env[model].with_company(other).create({'name': 'RPC foreign'})
+        password = local.action_rotate()['params']['message']
+        foreign.action_rotate()
+        original = foreign.credential_digest
+
+        def rpc(method, args, **kwargs):
+            return self.make_jsonrpc_request('/web/dataset/call_kw', {
+                'model': model, 'method': method, 'args': args, 'kwargs': kwargs})
+
+        for role in ('manager', 'viewer'):
+            user = new_test_user(env, login='qbd_rpc_' + role, groups=PREFIX + role,
+                                 company_id=local.company_id.id, company_ids=[(6, 0, local.company_id.ids)])
+            self.authenticate(user.login, user.login)
+            self.assertEqual(rpc('read', [local.ids, ['name']])[0]['name'], local.name)
+            for method, args, kwargs in [
+                ('read', [local.ids, ['credential_digest']], {}),
+                ('read', [foreign.ids, ['name']], {}),
+                ('action_diagnostics', [foreign.ids], {}),
+                ('action_rotate', [foreign.ids], {'context': {'allowed_company_ids': other.ids}}),
+                ('action_download', [foreign.ids], {}),
+                ('dashboard', [local.company_id.id, foreign.id], {}),
+            ]:
+                with self.subTest(role=role, method=method), self.assertRaisesRegex(JsonRpcException, 'AccessError'):
+                    rpc(method, args, **kwargs)
+            for ref in (foreign.id, 2147483647, 2147483648):
+                self.assertEqual(self.url_open(f'{xml.PATH}/{ref}/configuration.qwc').status_code, 404)
+            path = f'{xml.PATH}/{local.id}/configuration.qwc'
+            if role == 'manager':
+                self.assertEqual(rpc('action_download', [local.ids])['url'], path)
+                reply = self.url_open(path)
+                self.assertEqual(reply.status_code, 200)
+                self.assertIn('no-store', reply.headers['Cache-Control'])
+                self.assertEqual(X.fromstring(reply.content).findtext('UserName'), local.qbwc_username)
+                self.assertNotIn(password.encode(), reply.content)
+                self.assertNotIn(local.credential_digest.encode(), reply.content)
+            else:
+                self.assertEqual(self.url_open(path).status_code, 404)
+                with self.assertRaisesRegex(JsonRpcException, 'AccessError'):
+                    rpc('action_rotate', [local.ids])
+        foreign.invalidate_recordset()
+        self.assertEqual(foreign.credential_digest, original)
+
     def test_http(self):
         env = self.env(su=True)
         env['ir.config_parameter'].set_str('gt_qbd.origin',self.base_url())

@@ -1,7 +1,7 @@
 from odoo import http
 from odoo.http import request
 from odoo.tools import config
-from odoo.exceptions import ValidationError, LockError
+from odoo.exceptions import AccessError, ValidationError, LockError
 from lxml.etree import XMLSyntaxError
 
 from . import codec
@@ -45,10 +45,17 @@ class Connector(http.Controller):
     @http.route(codec.PATH+'/<int:connection>/configuration.qwc', type='http',
                 auth='user', methods=['GET'])
     def download(self, connection, **params):
-        record = request.env['gt.qbd.connection'].browse(connection).exists()
-        if not record:
+        # Do not distinguish a different company's configuration from a missing one.
+        if not 0 < connection <= 2147483647:
             return request.not_found()
-        return request.make_response(record._configuration(), [
+        try:
+            record = request.env['gt.qbd.connection'].browse(connection).exists()
+            if not record:
+                return request.not_found()
+            configuration = record._configuration()
+        except AccessError:
+            return request.not_found()
+        return request.make_response(configuration, [
             ('Content-Type', 'application/xml; charset=utf-8'),
             ('Content-Disposition', 'attachment; filename="QuickBooks-Exchange-%d.qwc"' % connection),
             ('Cache-Control', 'private, no-store')])
