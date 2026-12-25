@@ -313,4 +313,6 @@ class TestFoundation(ExchangeCase):
 
     def test_demo_link(self):
         module = self.env['ir.module.module'].search([('name', '=', 'gt_quickbooks_desktop_exchange')])
-        self.assertIn('mailto:patelyash.gokul@gmail.com?subject=Schedule%20Demo', module.description_html)
+        self.assertIn('mailto:patelyash.gokul@gmail.com?subject=QuickBooks%20Desktop%20Exchange%20-%20Demo%20Request', module.description_html)
+        self.assertIn('gt_quickbooks_desktop_exchange/static/description/banner.gif', module.description_html)
+        self.assertEqual(module.url, 'https://mail.google.com/mail/?view=cm&fs=1&to=patelyash.gokul%40gmail.com&su=Schedule%20Demo%20-%20QuickBooks%20Desktop%20Exchange')

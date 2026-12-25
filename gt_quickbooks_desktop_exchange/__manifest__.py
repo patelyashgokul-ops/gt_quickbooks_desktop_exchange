@@ -6,12 +6,14 @@ Configure company-specific connections, approve verified reference mappings
 and investigate exchange exceptions. Read-only Web Connector discovery.
 Invoice and payment preflight and verification. Live financial dispatch is disabled.
 
-`Schedule Demo - QuickBooks Desktop Exchange <mailto:patelyash.gokul@gmail.com?subject=Schedule%20Demo%20-%20QuickBooks%20Desktop%20Exchange>`_
+`Schedule Demo - QuickBooks Desktop Exchange <https://mail.google.com/mail/?view=cm&fs=1&to=patelyash.gokul%40gmail.com&su=Schedule%20Demo%20-%20QuickBooks%20Desktop%20Exchange>`_
 """,
     "version": "20.0.1.0.0",
     "category": "Accounting/Accounting",
     "author": "Golok Technology",
     "support": "patelyash.gokul@gmail.com",
+    "live_test_url": "https://mail.google.com/mail/?view=cm&fs=1&to=patelyash.gokul%40gmail.com&su=Schedule%20Demo%20-%20QuickBooks%20Desktop%20Exchange",
+    "images": ["static/description/banner.gif"],
     "license": "OPL-1",
     "price": 219.00,
     "currency": "USD",
